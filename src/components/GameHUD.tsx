@@ -19,12 +19,15 @@ interface GameHUDProps {
   raceProgress?: RaceProgress;
   engineCC?: EngineCC;
   rtxEnabled?: boolean;
+  targetFps?: number;
+  currentFps?: number;
   speedKmh: number;
   currentDistMeters: number;
   totalDistMeters: number;
   onPauseToggle: () => void;
   onWeatherChange?: (weather: WeatherState) => void;
   onToggleRTX?: () => void;
+  onChangeTargetFps?: (fps: number) => void;
 }
 
 function formatRaceTime(ms: number): string {
@@ -43,18 +46,22 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   raceProgress,
   engineCC = '150cc',
   rtxEnabled = true,
+  targetFps = 120,
+  currentFps = 120,
   speedKmh,
   currentDistMeters,
   totalDistMeters,
   onPauseToggle,
   onWeatherChange,
   onToggleRTX,
+  onChangeTargetFps,
 }) => {
   const [isDockCollapsed, setIsDockCollapsed] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth < 1024 : false
   );
   const [elapsedMs, setElapsedMs] = useState<number>(0);
   const [showGoBanner, setShowGoBanner] = useState<boolean>(true);
+  const [lapBanner, setLapBanner] = useState<string | null>(null);
 
   useEffect(() => {
     const start = performance.now();
@@ -69,6 +76,18 @@ export const GameHUD: React.FC<GameHUDProps> = ({
       clearTimeout(goTimer);
     };
   }, [level.id, engineCC]);
+
+  useEffect(() => {
+    const lap = raceProgress?.lap || 1;
+    const total = raceProgress?.totalLaps || 3;
+    if (lap <= 1) {
+      setLapBanner(null);
+      return;
+    }
+    setLapBanner(lap >= total ? `¡ÚLTIMA VUELTA ${lap}/${total}!` : `¡VUELTA ${lap}/${total}!`);
+    const t = window.setTimeout(() => setLapBanner(null), 1900);
+    return () => clearTimeout(t);
+  }, [raceProgress?.lap, raceProgress?.totalLaps]);
 
   const posNum = raceProgress ? raceProgress.position : 1;
   const posOrdinal = posNum === 1 ? 'º' : posNum === 2 ? 'º' : posNum === 3 ? 'º' : 'º';
@@ -104,9 +123,20 @@ export const GameHUD: React.FC<GameHUDProps> = ({
       {/* Start-of-Race "¡YA!" / "¡BATALLA!" Arcade Banner */}
       {showGoBanner && (
         <div className="fixed inset-0 flex items-center justify-center pointer-events-none z-30">
-          <div className="px-8 py-3 rounded-3xl bg-slate-950/50 border-2 border-amber-300/70 backdrop-blur-sm animate-bounce">
+          <div className="px-8 py-3 rounded-3xl bg-slate-950/65 border-2 border-amber-300/70">
             <span className="text-5xl sm:text-7xl font-black italic tracking-tight bg-gradient-to-b from-yellow-200 via-amber-400 to-orange-600 bg-clip-text text-transparent drop-shadow-[0_4px_12px_rgba(0,0,0,0.95)]">
               {isBattle ? '¡BATALLA!' : '¡YA!'}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Lap Transition Arcade Banner (Vuelta 2/3 & Última Vuelta) */}
+      {!showGoBanner && lapBanner && (
+        <div className="fixed inset-0 flex items-start justify-center pt-24 pointer-events-none z-30">
+          <div className="px-7 py-2.5 rounded-3xl bg-slate-950/85 border-2 border-cyan-300 shadow-2xl">
+            <span className="text-3xl sm:text-5xl font-black italic tracking-tight bg-gradient-to-b from-cyan-100 via-amber-300 to-orange-500 bg-clip-text text-transparent drop-shadow">
+              {lapBanner}
             </span>
           </div>
         </div>
@@ -228,14 +258,20 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             </div>
           )}
 
-          {/* Speedometer */}
-          <div className="hidden sm:flex items-center gap-1.5 bg-slate-950/85 border border-slate-700 rounded-2xl px-2.5 py-1.5 shadow-xl">
+          {/* Speedometer + Live FPS */}
+          <div className="hidden sm:flex items-center gap-2 bg-slate-950/85 border border-slate-700 rounded-2xl px-2.5 py-1.5 shadow-xl">
             <Gauge className="w-4 h-4 text-amber-400 shrink-0" />
             <div className="flex flex-col items-end leading-none">
               <span className="tabular-nums font-mono font-black text-base text-amber-300">
                 {speedKmh}
               </span>
               <span className="text-[8px] font-bold text-slate-400 uppercase">KM/H</span>
+            </div>
+            <div className="pl-2 border-l border-slate-700 flex flex-col items-end leading-none">
+              <span className="tabular-nums font-mono font-black text-xs text-cyan-300">
+                {currentFps}
+              </span>
+              <span className="text-[8px] font-bold text-slate-400 uppercase">FPS</span>
             </div>
           </div>
 
@@ -373,7 +409,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         </button>
 
         {!isDockCollapsed && (
-          <div className="bg-slate-950/90 border border-slate-700 rounded-2xl p-2 px-4 shadow-2xl max-w-lg w-full flex items-center justify-between gap-3 text-xs text-slate-300">
+          <div className="bg-slate-950/90 border border-slate-700 rounded-2xl p-2 px-4 shadow-2xl max-w-2xl w-full flex flex-wrap items-center justify-between gap-2.5 text-xs text-slate-300">
             <div className="flex items-center gap-2 min-w-0">
               <MapPin className="w-4 h-4 text-amber-400 shrink-0" />
               <span className="font-bold text-amber-300 truncate">{level.name}</span>
@@ -381,6 +417,36 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                 {currentDistMeters}m/{totalDistMeters}m
               </span>
             </div>
+
+            {onChangeTargetFps && (
+              <div className="flex items-center gap-1.5 px-2 py-1 rounded-xl bg-slate-900 border border-slate-800 shrink-0">
+                <span className="text-[10px] font-mono font-black text-cyan-300 tabular-nums">
+                  {targetFps} FPS
+                </span>
+                <input
+                  type="range"
+                  min={1}
+                  max={120}
+                  value={targetFps}
+                  onChange={(e) => onChangeTargetFps(Number(e.target.value))}
+                  className="w-16 accent-cyan-400 cursor-pointer"
+                  title="Límite de FPS (1 a 120 FPS)"
+                />
+                {[120, 60, 30, 1].map((fpsVal) => (
+                  <button
+                    key={fpsVal}
+                    onClick={() => onChangeTargetFps(fpsVal)}
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-black ${
+                      targetFps === fpsVal
+                        ? 'bg-cyan-400 text-slate-950'
+                        : 'bg-slate-800 text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {fpsVal}
+                  </button>
+                ))}
+              </div>
+            )}
 
             {onToggleRTX && (
               <button

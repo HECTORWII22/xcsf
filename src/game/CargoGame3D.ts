@@ -16,13 +16,15 @@ import { ENGINE_CLASSES } from './licenses';
 import { WEATHER_PRESETS } from './weather';
 import { KART_ITEMS, getRandomKartItem } from './items';
 import { DEFAULT_PLUGINS } from './plugins';
-import { buildRiiStudioCharacterMesh, getRiiModelById } from './RiiStudioLoader';
+import { buildRiiStudioCharacterMesh, getCarbonBumpTexture, getRiiModelById, getTireTreadBumpTexture } from './RiiStudioLoader';
+import { buildClosedTrackData, ClosedTrackData } from './trackPath';
 
 export interface Game3DCallbacks {
   onDistanceChange: (currentDist: number, totalDist: number) => void;
   onSpeedChange: (speedKmh: number) => void;
   onWeatherChange?: (weather: WeatherState) => void;
   onRaceProgressChange?: (progress: RaceProgress) => void;
+  onFpsChange?: (fps: number) => void;
   onLevelComplete: (stats: { timeSec: number; position: number; score: number; standings?: RaceStandingEntry[] }) => void;
   onGameOver: (reason: string) => void;
 }
@@ -60,7 +62,11 @@ export class CargoGame3D {
   private smokeGeo: THREE.SphereGeometry = new THREE.SphereGeometry(0.34, 6, 5);
   private smokeParticles: { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; active: boolean; life: number; maxLife: number; vx: number; vy: number; vz: number }[] = [];
 
-  // Timing & HUD Callback Throttling (keeps WebGL at 60fps while React HUD stays ~15fps)
+  // Timing, Target FPS (1..120) & HUD Callback Throttling
+  private targetFps: number = 120;
+  private lastRenderTimeMs: number = 0;
+  private fpsFrameCount: number = 0;
+  private fpsWindowStartMs: number = 0;
   private lastFrameTimeMs: number = 0;
   private lastHudSyncTimeMs: number = 0;
   private lastProgressSyncTimeMs: number = 0;
@@ -99,15 +105,20 @@ export class CargoGame3D {
     useItem: false,
   };
 
-  // Environment, Track Floor Hitbox & Vertical Physics
+  // Environment, Closed-Loop Track Floor Hitbox & Vertical Physics
   private terrainMesh!: THREE.Mesh;
   private roadMesh!: THREE.Mesh;
   private roadMat!: THREE.MeshPhysicalMaterial;
   private floorColliders: THREE.Object3D[] = [];
-  private jumpRamps: { x: number; y: number; z: number; boosted?: boolean }[] = [];
-  private pathNodes: THREE.Vector3[] = [];
-  private trackStartZ: number = -70;
-  private trackEndZ: number = 700;
+  private jumpRamps: { x: number; y: number; z: number; s: number }[] = [];
+  private trackData!: ClosedTrackData;
+  private loopLength: number = 500;
+  private totalRaceMeters: number = 1500;
+  private playerTrackIdx: number = 0;
+  private playerTrackS: number = 0;
+  private prevPlayerS: number = 0;
+  private hasLaunched: boolean = false;
+  private completedLaps: number = 0;
   private readonly floorRaycaster = new THREE.Raycaster();
   private readonly _rayOrigin = new THREE.Vector3();
   private readonly _downDir = new THREE.Vector3(0, -1, 0);
@@ -159,7 +170,11 @@ export class CargoGame3D {
     color: string;
     group: THREE.Group;
     speed: number;
-    progressZ: number;
+    trackS: number;
+    trackIdx: number;
+    lap: number;
+    hasLaunched: boolean;
+    gridOffsetBehind: number;
     lateralOffset: number;
     lateralVel: number;
     spinoutTimer: number;
@@ -170,7 +185,8 @@ export class CargoGame3D {
   }[] = [];
   private lastStandings: RaceStandingEntry[] = [];
   private bumpCooldown: number = 0;
-  private lateralBumpVel: number = 0;
+  private lateralBumpVelX: number = 0;
+  private lateralBumpVelZ: number = 0;
   private currentItem: KartItem | null = null;
   private currentLap: number = 1;
   private totalLaps: number = 3;
@@ -184,7 +200,7 @@ export class CargoGame3D {
   private isShrunk: boolean = false;
 
   // Checkpoints, Time Trial Mushrooms & Balloon Battle State
-  private checkpointGates: { z: number; passed: boolean; bannerMat: THREE.MeshStandardMaterial }[] = [];
+  private checkpointGates: { s: number; passed: boolean; bannerMat: THREE.MeshStandardMaterial }[] = [];
   private checkpointsPassed: number = 0;
   private mushroomsLeft: number = 0;
   private playerBalloons: THREE.Mesh[] = [];
@@ -202,7 +218,8 @@ export class CargoGame3D {
     initialWeather?: WeatherState,
     engineCC: EngineCC = '150cc',
     gameMode: GameMode = 'grand_prix',
-    rtxEnabled: boolean = true
+    rtxEnabled: boolean = true,
+    targetFps: number = 120
   ) {
     this.container = container;
     this.level = level;
@@ -212,6 +229,7 @@ export class CargoGame3D {
     this.engineCC = engineCC;
     this.gameMode = gameMode;
     this.rtxEnabled = rtxEnabled;
+    this.targetFps = Math.min(120, Math.max(1, Math.round(targetFps)));
     this.weather = initialWeather || (level.terrainType === 'mud' ? WEATHER_PRESETS.rain : level.terrainType === 'desert' ? WEATHER_PRESETS.sandstorm : WEATHER_PRESETS.sunny);
 
     this.initRenderer();
@@ -271,8 +289,8 @@ export class CargoGame3D {
 
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = this.rtxEnabled ? 1.24 : 1.32;
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
+    this.renderer.toneMappingExposure = this.rtxEnabled ? 1.18 : 1.24;
+    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -591,87 +609,63 @@ export class CargoGame3D {
     return tex;
   }
 
-  /** Build Procedural Offroad Path, Sculpted Terrain & Solid Track Floor Hitboxes */
+  /** Build Closed-Loop 3D Circuit, Sculpted Terrain & Solid Track Floor Hitboxes */
   private buildTerrain() {
-    this.trackStartZ = -70;
-    this.trackEndZ = this.level.distanceMeters + 100;
-    const pathSegments = 125;
-    this.pathNodes = [];
+    this.trackData = buildClosedTrackData(this.level, ENGINE_CLASSES[this.engineCC].mirror, 240);
+    this.loopLength = this.trackData.loopLength;
+    this.totalRaceMeters = Math.round(this.loopLength * this.totalLaps);
     this.floorColliders = [];
     this.jumpRamps = [];
 
-    // Compute starting X/Y anchor at z = 0 so the -70..0 starting grid aligns cleanly with z >= 0
-    const computeCurveAtProgress = (progress: number): { x: number; y: number } => {
-      const iFloat = progress * 100;
-      let x = Math.sin(iFloat * 0.15) * 8 + Math.cos(iFloat * 0.08) * 5;
-      let y = 0;
-
-      if (this.level.terrainType === 'mall') {
-        if (progress < 0.22) {
-          x = Math.sin(progress * Math.PI * 2) * 3.5;
-          y = 0;
-        } else if (progress < 0.5) {
-          const p = (progress - 0.22) / 0.28;
-          x = Math.sin(p * Math.PI * 1.5) * 12;
-          y = Math.sin(p * Math.PI) * 7.5;
-        } else if (progress < 0.8) {
-          const p = (progress - 0.5) / 0.3;
-          x = -Math.sin(p * Math.PI * 2) * 14;
-          y = Math.cos(p * Math.PI) * 2.5 + 2.5;
-        } else {
-          const p = (progress - 0.8) / 0.2;
-          x = Math.sin(p * Math.PI) * 7 * (1 - p);
-          y = 0;
-        }
-      } else {
-        if (this.level.terrainType === 'mountain') {
-          y = Math.sin(iFloat * 0.12) * 6 + Math.sin(iFloat * 0.3) * 2;
-        } else if (this.level.terrainType === 'mud') {
-          y = Math.sin(iFloat * 0.2) * 2.5;
-        } else if (this.level.terrainType === 'desert') {
-          y = Math.cos(iFloat * 0.1) * 4;
-        }
-      }
-      if (ENGINE_CLASSES[this.engineCC].mirror) {
-        x = -x;
-      }
-      return { x, y };
-    };
-
-    const startAnchor = computeCurveAtProgress(0);
-    const totalSpan = this.trackEndZ - this.trackStartZ;
-
-    for (let i = 0; i <= pathSegments; i++) {
-      const z = this.trackStartZ + (i / pathSegments) * totalSpan;
-      if (z <= 0) {
-        this.pathNodes.push(new THREE.Vector3(startAnchor.x, startAnchor.y, z));
-      } else {
-        const progress = Math.min(1, z / this.trackEndZ);
-        const pt = computeCurveAtProgress(progress);
-        this.pathNodes.push(new THREE.Vector3(pt.x, pt.y, z));
-      }
+    // Compute world bounding box of the closed loop for generous surrounding terrain
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (let i = 0; i < this.trackData.points.length; i++) {
+      const p = this.trackData.points[i];
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.z < minZ) minZ = p.z;
+      if (p.z > maxZ) maxZ = p.z;
     }
 
-    // Terrain Plane Geometry (extends from z = -70 to trackEndZ + 20, carved below every curved road node!)
-    const terrainSpan = totalSpan + 20;
-    const terrainGeo = new THREE.PlaneGeometry(140, terrainSpan, 84, 140);
+    const pad = 95;
+    const spanX = Math.max(220, maxX - minX + pad * 2);
+    const spanZ = Math.max(220, maxZ - minZ + pad * 2);
+    const centerX = (minX + maxX) * 0.5;
+    const centerZ = (minZ + maxZ) * 0.5;
+
+    const terrainGeo = new THREE.PlaneGeometry(spanX, spanZ, 110, 110);
     terrainGeo.rotateX(-Math.PI / 2);
-    terrainGeo.translate(0, 0, this.trackStartZ + terrainSpan / 2);
+    terrainGeo.translate(centerX, 0, centerZ);
 
     const posAttr = terrainGeo.attributes.position;
+    const pts = this.trackData.points;
     for (let i = 0; i < posAttr.count; i++) {
       const x = posAttr.getX(i);
       const z = posAttr.getZ(i);
-      const road = this.getPathNodeAtZ(z);
-      const distToRoad = Math.abs(x - road.x);
 
-      const hillWave = (Math.sin(x * 0.05) + Math.cos(z * 0.04)) * 3.8;
-      if (distToRoad < 6.0) {
-        // Carve terrain cleanly beneath the solid road deck so grass/ground NEVER pokes through curves
-        posAttr.setY(i, road.y - 0.16);
+      // Find nearest closed-loop point in XZ so terrain carves cleanly under every curve
+      let bestDistSq = Infinity;
+      let nearestY = 0;
+      for (let p = 0; p < pts.length; p++) {
+        const dx = x - pts[p].x;
+        const dz = z - pts[p].z;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq;
+          nearestY = pts[p].y;
+        }
+      }
+
+      const distToRoad = Math.sqrt(bestDistSq);
+      const hillWave = (Math.sin(x * 0.045) + Math.cos(z * 0.045)) * 4.2;
+      if (distToRoad < 6.4) {
+        posAttr.setY(i, nearestY - 0.22);
       } else {
-        const blend = THREE.MathUtils.smoothstep(distToRoad, 6.0, 18.0);
-        posAttr.setY(i, THREE.MathUtils.lerp(road.y - 0.16, road.y + hillWave, blend));
+        const blend = THREE.MathUtils.smoothstep(distToRoad, 6.4, 22.0);
+        posAttr.setY(i, THREE.MathUtils.lerp(nearestY - 0.22, nearestY + hillWave, blend));
       }
     }
     terrainGeo.computeVertexNormals();
@@ -686,16 +680,20 @@ export class CargoGame3D {
     this.terrainMesh.receiveShadow = !this.isSoftwareGl;
     this.scene.add(this.terrainMesh);
 
-    // Build Solid 3D Track Floor Slab, Jump Ramps, Boost Pads & Roadside Scenery
-    this.buildRoadDecorations(this.trackEndZ);
+    this.buildRoadDecorations();
   }
 
-  private buildRoadDecorations(totalLength: number) {
+  private buildRoadDecorations() {
     this.collidables = [];
+    const pts = this.trackData.points;
+    const n = pts.length;
 
-    // 1. Solid 3D Track Road Surface (Physical Material for RTX Wet/Marble Reflections + DoubleSide Floor Hitbox)
+    // 1. Solid Closed-Loop 3D Track Floor Ribbon + Concrete Side Skirts
     const roadTex = this.createAsphaltTexture();
+    roadTex.repeat.set(1, Math.round(this.loopLength / 14));
     const roadRoughTex = this.createRoadRoughnessTexture();
+    roadRoughTex.repeat.set(2, Math.round(this.loopLength / 14));
+
     this.roadMat = new THREE.MeshPhysicalMaterial({
       map: roadTex,
       roughnessMap: roadRoughTex,
@@ -711,51 +709,62 @@ export class CargoGame3D {
     const roadGeo = new THREE.BufferGeometry();
     const vertices: number[] = [];
     const uvs: number[] = [];
-    const width = 5.4;
-    const deckThickness = 0.55;
+    const halfWidth = 5.6;
+    const deckThickness = 0.65;
 
-    for (let i = 0; i < this.pathNodes.length - 1; i++) {
-      const curr = this.pathNodes[i];
-      const next = this.pathNodes[i + 1];
-      const uCurr = i / (this.pathNodes.length - 1);
-      const uNext = (i + 1) / (this.pathNodes.length - 1);
+    for (let i = 0; i < n; i++) {
+      const curr = pts[i];
+      const next = pts[(i + 1) % n];
+      const uCurr = i / n;
+      const uNext = (i + 1) / n;
 
-      // Top Drivable Floor Hitbox Triangles
+      const cLx = curr.x - curr.rx * halfWidth;
+      const cLz = curr.z - curr.rz * halfWidth;
+      const cRx = curr.x + curr.rx * halfWidth;
+      const cRz = curr.z + curr.rz * halfWidth;
+
+      const nLx = next.x - next.rx * halfWidth;
+      const nLz = next.z - next.rz * halfWidth;
+      const nRx = next.x + next.rx * halfWidth;
+      const nRz = next.z + next.rz * halfWidth;
+
+      // Top drivable deck
       vertices.push(
-        curr.x - width, curr.y + 0.04, curr.z,
-        curr.x + width, curr.y + 0.04, curr.z,
-        next.x - width, next.y + 0.04, next.z,
+        cLx, curr.y + 0.04, cLz,
+        cRx, curr.y + 0.04, cRz,
+        nLx, next.y + 0.04, nLz,
 
-        next.x - width, next.y + 0.04, next.z,
-        curr.x + width, curr.y + 0.04, curr.z,
-        next.x + width, next.y + 0.04, next.z
+        nLx, next.y + 0.04, nLz,
+        cRx, curr.y + 0.04, cRz,
+        nRx, next.y + 0.04, nRz
       );
       uvs.push(0, uCurr, 1, uCurr, 0, uNext, 0, uNext, 1, uCurr, 1, uNext);
 
-      // Left Concrete Side Skirt (gives elevated bridges / hills solid thickness)
+      // Outer/Left Concrete Skirt
       vertices.push(
-        curr.x - width, curr.y + 0.04, curr.z,
-        next.x - width, next.y + 0.04, next.z,
-        curr.x - width, curr.y - deckThickness, curr.z,
+        cLx, curr.y + 0.04, cLz,
+        nLx, next.y + 0.04, nLz,
+        cLx, curr.y - deckThickness, cLz,
 
-        curr.x - width, curr.y - deckThickness, curr.z,
-        next.x - width, next.y + 0.04, next.z,
-        next.x - width, next.y - deckThickness, next.z
+        cLx, curr.y - deckThickness, cLz,
+        nLx, next.y + 0.04, nLz,
+        nLx, next.y - deckThickness, nLz
       );
       uvs.push(0, uCurr, 0, uNext, 0.05, uCurr, 0.05, uCurr, 0, uNext, 0.05, uNext);
 
-      // Right Concrete Side Skirt
+      // Inner/Right Concrete Skirt
       vertices.push(
-        curr.x + width, curr.y + 0.04, curr.z,
-        curr.x + width, curr.y - deckThickness, curr.z,
-        next.x + width, next.y + 0.04, next.z,
+        cRx, curr.y + 0.04, cRz,
+        cRx, curr.y - deckThickness, cRz,
+        nRx, next.y + 0.04, nRz,
 
-        next.x + width, next.y + 0.04, next.z,
-        curr.x + width, curr.y - deckThickness, curr.z,
-        next.x + width, next.y - deckThickness, next.z
+        nRx, next.y + 0.04, nRz,
+        cRx, curr.y - deckThickness, cRz,
+        nRx, next.y - deckThickness, nRz
       );
       uvs.push(1, uCurr, 0.95, uCurr, 1, uNext, 1, uNext, 0.95, uCurr, 0.95, uNext);
     }
+
     roadGeo.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
     roadGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     roadGeo.computeVertexNormals();
@@ -764,18 +773,20 @@ export class CargoGame3D {
     this.scene.add(this.roadMesh);
     this.floorColliders.push(this.roadMesh);
 
-    // 1b. Starting Grid Checkered Strip at z = 0
-    const startNode = this.getPathNodeAtZ(0);
+    // 1b. Combined Start / Finish Checkered Strip right at s = 0 (Donde inicia termina!)
+    const sfNode = this.trackData.sampleAtS(0);
     const startLineMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(10.6, 2.2),
+      new THREE.PlaneGeometry(11.0, 2.8),
       new THREE.MeshStandardMaterial({ map: this.createCheckeredTexture(), roughness: 0.35 })
     );
+    startLineMesh.rotation.order = 'YXZ';
+    startLineMesh.rotation.y = sfNode.yaw;
     startLineMesh.rotation.x = -Math.PI / 2;
-    startLineMesh.position.set(startNode.x, startNode.y + 0.06, 1.5);
+    startLineMesh.position.set(sfNode.x, sfNode.y + 0.06, sfNode.z);
     this.scene.add(startLineMesh);
 
-    // 1c. 3D Curved Track Jump Ramps (Real Raycastable Sloped Floor Hitboxes!)
-    const rampDistances = [165, 345, 535, 735];
+    // 1c. 3D Sloped Jump Ramps tangent to the Closed Loop (Real Raycastable Floor Hitboxes)
+    const rampFracs = [0.18, 0.42, 0.66, 0.86];
     const rampMat = new THREE.MeshPhysicalMaterial({
       color: 0xf59e0b,
       emissive: new THREE.Color(0xd97706),
@@ -786,22 +797,23 @@ export class CargoGame3D {
     });
     this.rtxMaterials.push(rampMat);
 
-    rampDistances.forEach((zDist) => {
-      if (zDist > totalLength - 135) return;
-      const road = this.getPathNodeAtZ(zDist);
+    rampFracs.forEach((frac) => {
+      const sDist = this.loopLength * frac;
+      const road = this.trackData.sampleAtS(sDist);
       const rampGeo = new THREE.BoxGeometry(5.6, 0.35, 7.2);
       const rampMesh = new THREE.Mesh(rampGeo, rampMat);
-      const turnYaw = Math.atan2(road.dx, Math.max(0.5, road.dz));
-      rampMesh.position.set(road.x, road.y + 0.58, zDist);
-      rampMesh.rotation.set(-0.22, turnYaw * 0.7, 0);
+      rampMesh.rotation.order = 'YXZ';
+      rampMesh.rotation.y = road.yaw;
+      rampMesh.rotation.x = -0.22;
+      rampMesh.position.set(road.x, road.y + 0.58, road.z);
       rampMesh.castShadow = !this.isSoftwareGl;
       rampMesh.receiveShadow = !this.isSoftwareGl;
       this.scene.add(rampMesh);
       this.floorColliders.push(rampMesh);
-      this.jumpRamps.push({ x: road.x, y: road.y + 0.6, z: zDist });
+      this.jumpRamps.push({ x: road.x, y: road.y + 0.6, z: road.z, s: sDist });
     });
 
-    // 2. Mario Kart Speed Boost Pads on Track with Floating Gold Coins
+    // 2. Speed Boost Pads + Floating Gold Coins around the Loop
     const boostPadTex = this.createBoostPadTexture();
     const boostPadMat = new THREE.MeshStandardMaterial({
       map: boostPadTex,
@@ -822,24 +834,24 @@ export class CargoGame3D {
     });
     this.rtxMaterials.push(coinMat);
 
-    const boostDistances = [80, 180, 280, 380, 500, 620, 740, 860, 980];
-    boostDistances.forEach((zDist) => {
-      if (zDist > totalLength - 130) return;
-      const node = this.getPathNodeAtZ(zDist);
-
+    const boostFracs = [0.09, 0.21, 0.34, 0.48, 0.60, 0.72, 0.83, 0.93];
+    boostFracs.forEach((frac) => {
+      const road = this.trackData.sampleAtS(this.loopLength * frac);
       const boostPadMesh = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 5.2), boostPadMat);
-      boostPadMesh.rotateX(-Math.PI / 2);
-      boostPadMesh.position.set(node.x, node.y + 0.08, zDist);
+      boostPadMesh.rotation.order = 'YXZ';
+      boostPadMesh.rotation.y = road.yaw;
+      boostPadMesh.rotation.x = -Math.PI / 2;
+      boostPadMesh.position.set(road.x, road.y + 0.08, road.z);
       this.scene.add(boostPadMesh);
       this.activeItemsOnTrack.push({ mesh: boostPadMesh, type: 'mushroom', pos: boostPadMesh.position });
 
-      // Floating Gold Coin above boost pad
       const coinMesh = new THREE.Mesh(coinGeo, coinMat);
-      coinMesh.position.set(node.x, node.y + 1.6, zDist);
+      coinMesh.rotation.y = road.yaw;
+      coinMesh.position.set(road.x, road.y + 1.6, road.z);
       this.scene.add(coinMesh);
     });
 
-    // 3. Stadium Light Posts & Guard Rails along path
+    // 3. Continuous Guardrails & Stadium Light Posts around the Closed Loop
     const lightPoleMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.8, roughness: 0.2 });
     const lampMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
     const railMat = new THREE.MeshStandardMaterial({
@@ -848,52 +860,54 @@ export class CargoGame3D {
       roughness: 0.3,
     });
 
-    for (let i = 0; i < this.pathNodes.length - 1; i += 4) {
-      const node = this.pathNodes[i];
-      if (!node) continue;
+    const segStep = 2;
+    const avgSegLen = (this.loopLength / n) * segStep + 0.6;
+    const railGeo = new THREE.BoxGeometry(0.24, 0.82, avgSegLen);
 
-      // Stadium Light Post
-      const poleGroup = new THREE.Group();
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.18, 6), lightPoleMat);
-      pole.position.y = 3.0;
-      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.4, 0.8), lampMat);
-      lamp.position.set(0, 6.0, 0);
-      poleGroup.add(pole, lamp);
+    for (let i = 0; i < n; i += segStep) {
+      const node = pts[i];
+      const railLeft = new THREE.Mesh(railGeo, railMat);
+      railLeft.position.set(node.x - node.rx * 5.85, node.y + 0.42, node.z - node.rz * 5.85);
+      railLeft.rotation.y = node.yaw;
 
-      const side = i % 8 === 0 ? 1 : -1;
-      const poleX = node.x + side * 6.5;
-      poleGroup.position.set(poleX, node.y, node.z);
-      this.scene.add(poleGroup);
-      this.collidables.push({
-        x: poleX,
-        y: node.y,
-        z: node.z,
-        radius: 0.45,
-        kind: 'pole',
-        mesh: poleGroup,
-      });
+      const railRight = new THREE.Mesh(railGeo, railMat);
+      railRight.position.set(node.x + node.rx * 5.85, node.y + 0.42, node.z + node.rz * 5.85);
+      railRight.rotation.y = node.yaw;
 
-      // Guard Rail Barrier
-      const railLeft = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.8, 6.0), railMat);
-      railLeft.position.set(node.x - 5.8, node.y + 0.4, node.z);
-      const railRight = railLeft.clone();
-      railRight.position.set(node.x + 5.8, node.y + 0.4, node.z);
       this.scene.add(railLeft, railRight);
+
+      if (i % 6 === 0) {
+        const poleGroup = new THREE.Group();
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.18, 6), lightPoleMat);
+        pole.position.y = 3.0;
+        const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.4, 0.8), lampMat);
+        lamp.position.set(0, 6.0, 0);
+        poleGroup.add(pole, lamp);
+
+        const side = i % 12 === 0 ? 1 : -1;
+        const poleX = node.x + node.rx * (6.7 * side);
+        const poleZ = node.z + node.rz * (6.7 * side);
+        poleGroup.position.set(poleX, node.y, poleZ);
+        this.scene.add(poleGroup);
+        this.collidables.push({
+          x: poleX,
+          y: node.y,
+          z: poleZ,
+          radius: 0.45,
+          kind: 'pole',
+          mesh: poleGroup,
+        });
+      }
     }
 
-    // 3b. Mall Scenery: Colorful Shopfront Arches & Central Fountain Atrium
+    // 3b. Mall Scenery: Shopfront Arches & Atrium Fountain along the Mall Loop
     if (this.level.terrainType === 'mall') {
       const storeColors = [0xf43f5e, 0x06b6d4, 0xf59e0b, 0x8b5cf6, 0x10b981];
-      const mallArchDistances = [120, 260, 420, 580, 740];
-      mallArchDistances.forEach((zDist, idx) => {
-        if (zDist > totalLength - 50) return;
-        const road = this.getPathNodeAtZ(zDist);
+      const mallPortalFracs = [0.14, 0.34, 0.56, 0.78, 0.90];
+      mallPortalFracs.forEach((frac, idx) => {
+        const road = this.trackData.sampleAtS(this.loopLength * frac);
         const archColor = storeColors[idx % storeColors.length];
-        const archMat = new THREE.MeshStandardMaterial({
-          color: archColor,
-          roughness: 0.25,
-          metalness: 0.35,
-        });
+        const archMat = new THREE.MeshStandardMaterial({ color: archColor, roughness: 0.25, metalness: 0.35 });
         const glassMat = new THREE.MeshStandardMaterial({
           color: 0xe0f2fe,
           emissive: new THREE.Color(archColor),
@@ -911,12 +925,12 @@ export class CargoGame3D {
         topAwning.position.set(0, 7.2, 0);
         mallPortal.add(leftPillar, rightPillar, topAwning);
 
-        mallPortal.position.set(road.x, road.y, zDist);
+        mallPortal.position.set(road.x, road.y, road.z);
+        mallPortal.rotation.y = road.yaw;
         this.scene.add(mallPortal);
       });
 
-      // Central Mall Fountain Plaza beside early straightaway
-      const fountainRoad = this.getPathNodeAtZ(110);
+      const fountainRoad = this.trackData.sampleAtS(this.loopLength * 0.12);
       const fountainGroup = new THREE.Group();
       const basin = new THREE.Mesh(
         new THREE.CylinderGeometry(4.2, 4.6, 0.9, 20),
@@ -925,12 +939,7 @@ export class CargoGame3D {
       basin.position.y = 0.45;
       const water = new THREE.Mesh(
         new THREE.CylinderGeometry(3.7, 3.7, 0.95, 20),
-        new THREE.MeshStandardMaterial({
-          color: 0x06b6d4,
-          emissive: 0x0891b2,
-          emissiveIntensity: 0.35,
-          roughness: 0.1,
-        })
+        new THREE.MeshStandardMaterial({ color: 0x06b6d4, emissive: 0x0891b2, emissiveIntensity: 0.35, roughness: 0.1 })
       );
       water.position.y = 0.46;
       const spire = new THREE.Mesh(
@@ -939,7 +948,11 @@ export class CargoGame3D {
       );
       spire.position.y = 2.0;
       fountainGroup.add(basin, water, spire);
-      fountainGroup.position.set(fountainRoad.x - 11.5, fountainRoad.y, 110);
+      fountainGroup.position.set(
+        fountainRoad.x - fountainRoad.rx * 11.5,
+        fountainRoad.y,
+        fountainRoad.z - fountainRoad.rz * 11.5
+      );
       this.scene.add(fountainGroup);
     }
 
@@ -952,65 +965,44 @@ export class CargoGame3D {
     const boulderGeo = new THREE.DodecahedronGeometry(1.05, 0);
     const boulderMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.9 });
 
-    const obstacleDistances = [95, 155, 215, 295, 365, 430, 540, 660, 790, 910];
-    obstacleDistances.forEach((zDist, idx) => {
-      if (zDist > totalLength - 35) return;
-      const road = this.getPathNodeAtZ(zDist);
+    const obsFracs = [0.13, 0.24, 0.36, 0.46, 0.57, 0.69, 0.80, 0.91];
+    obsFracs.forEach((frac, idx) => {
+      const road = this.trackData.sampleAtS(this.loopLength * frac);
       const laneSide = idx % 2 === 0 ? -2.3 : 2.3;
-      const ox = road.x + laneSide;
+      const ox = road.x + road.rx * laneSide;
+      const oz = road.z + road.rz * laneSide;
 
       if (idx % 3 === 0) {
-        // Pair of Traffic Cones
-        [-0.9, 0.9].forEach((offset) => {
+        [-0.9, 0.9].forEach((off) => {
           const coneGroup = new THREE.Group();
           const cone = new THREE.Mesh(coneGeo, coneMat);
           cone.position.y = 0.62;
           const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.38, 0.25, 10), coneStripeMat);
           stripe.position.y = 0.65;
           coneGroup.add(cone, stripe);
-          coneGroup.position.set(ox + offset, road.y, zDist);
+          const cx = ox + road.rx * off;
+          const cz = oz + road.rz * off;
+          coneGroup.position.set(cx, road.y, cz);
           this.scene.add(coneGroup);
-          this.collidables.push({
-            x: ox + offset,
-            y: road.y,
-            z: zDist,
-            radius: 0.55,
-            kind: 'cone',
-            mesh: coneGroup,
-          });
+          this.collidables.push({ x: cx, y: road.y, z: cz, radius: 0.55, kind: 'cone', mesh: coneGroup });
         });
       } else if (idx % 3 === 1) {
-        // Breakable Mario Kart Crate
         const crate = new THREE.Mesh(crateGeo, crateMat);
-        crate.position.set(ox, road.y + 0.65, zDist);
+        crate.position.set(ox, road.y + 0.65, oz);
+        crate.rotation.y = road.yaw;
         crate.castShadow = !this.isSoftwareGl;
         this.scene.add(crate);
-        this.collidables.push({
-          x: ox,
-          y: road.y,
-          z: zDist,
-          radius: 0.78,
-          kind: 'crate',
-          mesh: crate,
-        });
+        this.collidables.push({ x: ox, y: road.y, z: oz, radius: 0.78, kind: 'crate', mesh: crate });
       } else {
-        // Solid Track Boulder
         const rock = new THREE.Mesh(boulderGeo, boulderMat);
-        rock.position.set(ox, road.y + 0.7, zDist);
+        rock.position.set(ox, road.y + 0.7, oz);
         rock.castShadow = !this.isSoftwareGl;
         this.scene.add(rock);
-        this.collidables.push({
-          x: ox,
-          y: road.y,
-          z: zDist,
-          radius: 1.0,
-          kind: 'boulder',
-          mesh: rock,
-        });
+        this.collidables.push({ x: ox, y: road.y, z: oz, radius: 1.0, kind: 'boulder', mesh: rock });
       }
     });
 
-    // 5. Low-Poly Pine/Palm Trees & Boulders along roadside
+    // 5. Roadside Pine/Palm Trees along the Closed Loop Perimeter
     const isMall = this.level.terrainType === 'mall';
     const treeGeo = isMall ? new THREE.CylinderGeometry(2.6, 0.35, 1.3, 6) : new THREE.ConeGeometry(2.0, 5.0, 7);
     const trunkGeo = isMall ? new THREE.CylinderGeometry(0.28, 0.42, 4.6, 6) : new THREE.CylinderGeometry(0.35, 0.45, 1.8, 6);
@@ -1022,11 +1014,15 @@ export class CargoGame3D {
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.9 });
     const planterMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 });
 
-    for (let i = 0; i < 55; i++) {
-      const z = Math.random() * totalLength;
-      const side = Math.random() > 0.5 ? 1 : -1;
-      const road = this.getPathNodeAtZ(z);
-      const x = road.x + (Math.random() * 11 + 8.2) * side;
+    for (let i = 0; i < 64; i++) {
+      const road = this.trackData.sampleAtS((i / 64) * this.loopLength + Math.random() * 6);
+      const side = i % 2 === 0 ? 1 : -1;
+      const offsetDist = (Math.random() * 11 + 8.5) * side;
+      const x = road.x + road.rx * offsetDist;
+      const z = road.z + road.rz * offsetDist;
+      // Skip placing trees if close to another curve segment
+      const proj = this.trackData.projectXZ(x, z);
+      if (proj.distSq < 64) continue;
 
       const treeGroup = new THREE.Group();
       const foliage = new THREE.Mesh(treeGeo, foliageMat);
@@ -1050,51 +1046,25 @@ export class CargoGame3D {
     }
   }
 
-  /** Helper: Create RTX Clearcoat + Hubert Toon Shader Material */
+  /** Helper: Create Realistic PBR RTX Clearcoat Material (No Cartoon Cel-Quantization) */
   private createHubertMaterial(
     color: THREE.ColorRepresentation,
-    roughness: number = 0.18,
-    metalness: number = 0.5,
+    roughness: number = 0.14,
+    metalness: number = 0.62,
     map?: THREE.Texture | null
   ): THREE.MeshPhysicalMaterial {
     const mat = new THREE.MeshPhysicalMaterial({
       color,
       roughness,
       metalness,
-      clearcoat: this.rtxEnabled ? 1.0 : 0.0,
-      clearcoatRoughness: 0.08,
-      envMapIntensity: this.rtxEnabled ? 1.75 : 0.75,
+      clearcoat: this.rtxEnabled ? 1.0 : 0.25,
+      clearcoatRoughness: 0.05,
+      ior: 1.52,
+      reflectivity: 0.95,
+      envMapIntensity: this.rtxEnabled ? 1.95 : 0.8,
       map: map || null,
     });
     this.rtxMaterials.push(mat);
-
-    mat.onBeforeCompile = (shader) => {
-      shader.fragmentShader = shader.fragmentShader.replace(
-        '#include <dithering_fragment>',
-        `
-        // === Hubert Toon/Cel Shader Filter ===
-        vec3 worldNormal = normalize(vNormal);
-        vec3 cameraDir = normalize(vViewPosition);
-
-        // 1. Hubert Specular Arcade Rim Lighting (Electric Blue / Cyan)
-        float rim = 1.0 - max(0.0, dot(cameraDir, worldNormal));
-        float hubertRim = pow(rim, 3.2);
-        gl_FragColor.rgb += vec3(0.08, 0.48, 0.95) * hubertRim * 0.72;
-
-        // 2. 3-Band Stepped Cel Quantization for Toon Silhouette
-        float brightness = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
-        float celStep = brightness > 0.65 ? 1.08 : brightness > 0.32 ? 0.92 : 0.74;
-        gl_FragColor.rgb *= celStep;
-
-        // 3. Saturation & Contrast Enhancement (Hubert Arcade Color)
-        float lum = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-        gl_FragColor.rgb = mix(vec3(lum), gl_FragColor.rgb, 1.28);
-
-        #include <dithering_fragment>
-        `
-      );
-    };
-
     return mat;
   }
 
@@ -1162,13 +1132,33 @@ export class CargoGame3D {
     const riiInfo = getRiiModelById(charId);
     const kartColorHex = this.truckConfig.color || this.driverPlugin.primaryColor || riiInfo.primaryColor || '#0284c7';
     const primaryColor = new THREE.Color(kartColorHex);
-    const primaryMat = this.createHubertMaterial(kartColorHex, 0.2, 0.5);
-    const darkFrameMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7, metalness: 0.8 });
-    const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.1, metalness: 0.9 });
-    const goldMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.15, metalness: 0.95, emissive: 0xb45309, emissiveIntensity: 0.2 });
+    const primaryMat = this.createHubertMaterial(kartColorHex, 0.14, 0.62);
+    const darkFrameMat = new THREE.MeshPhysicalMaterial({
+      color: 0x111827,
+      roughness: 0.45,
+      metalness: 0.55,
+      clearcoat: 0.45,
+      bumpMap: getCarbonBumpTexture(),
+      bumpScale: 0.025,
+      envMapIntensity: 1.45,
+    });
+    const chromeMat = new THREE.MeshPhysicalMaterial({
+      color: 0xf8fafc,
+      roughness: 0.05,
+      metalness: 0.98,
+      clearcoat: 1.0,
+      envMapIntensity: 2.2,
+    });
+    const goldMat = new THREE.MeshPhysicalMaterial({
+      color: 0xf59e0b,
+      roughness: 0.1,
+      metalness: 0.96,
+      clearcoat: 1.0,
+      envMapIntensity: 2.1,
+    });
 
     const decalTex = this.createKartDecalTexture(riiInfo.number || '01', kartColorHex, 'KART 3D GP');
-    const decalMat = new THREE.MeshStandardMaterial({ map: decalTex, roughness: 0.25, metalness: 0.2 });
+    const decalMat = this.createHubertMaterial('#ffffff', 0.16, 0.25, decalTex);
 
     // 1. Low Ground-Clearance Tubular Chassis Subframe
     const frameGeo = new THREE.BoxGeometry(1.6, 0.15, 2.8);
@@ -1241,7 +1231,7 @@ export class CargoGame3D {
 
     buildRiiStudioCharacterMesh(charId, {
       pose: 'drive',
-      useHubertShader: true,
+      useHubertShader: false,
       targetHeight: 1.42,
       isLado: this.driverPlugin.id === 'lado_dog' || this.driverPlugin.name.toLowerCase().includes('lado'),
     })
@@ -1283,9 +1273,18 @@ export class CargoGame3D {
     const rearWheelGeo = new THREE.CylinderGeometry(0.48, 0.48, 0.52, 18);
     rearWheelGeo.rotateZ(Math.PI / 2);
 
-    const tireMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.9 });
-    const hubGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.38, 12);
+    const tireMat = new THREE.MeshPhysicalMaterial({
+      color: 0x0f172a,
+      roughness: 0.72,
+      metalness: 0.05,
+      bumpMap: getTireTreadBumpTexture(),
+      bumpScale: 0.04,
+    });
+    const hubGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.38, 14);
     hubGeo.rotateZ(Math.PI / 2);
+    const discGeo = new THREE.CylinderGeometry(0.27, 0.27, 0.08, 16);
+    discGeo.rotateZ(Math.PI / 2);
+    const caliperMat = new THREE.MeshPhysicalMaterial({ color: 0xdc2626, roughness: 0.2, metalness: 0.65, clearcoat: 0.9 });
 
     const wheelPositions: { pos: [number, number, number]; isRear: boolean }[] = [
       { pos: [-1.02, 0.4, 0.75], isRear: false },
@@ -1300,7 +1299,11 @@ export class CargoGame3D {
       tire.castShadow = !this.isSoftwareGl;
 
       const goldHub = new THREE.Mesh(hubGeo, goldMat);
-      wheelGroup.add(tire, goldHub);
+      const brakeDisc = new THREE.Mesh(discGeo, chromeMat);
+      brakeDisc.position.x = pos[0] < 0 ? 0.14 : -0.14;
+      const caliper = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.15, 0.15), caliperMat);
+      caliper.position.set(pos[0] < 0 ? 0.14 : -0.14, 0.15, -0.1);
+      wheelGroup.add(tire, goldHub, brakeDisc, caliper);
       wheelGroup.position.set(pos[0], pos[1], pos[2]);
 
       this.wheels.push(tire);
@@ -1380,10 +1383,17 @@ export class CargoGame3D {
     this.underglowLight.position.set(0, 0.32, 0);
     this.truckGroup.add(this.underglowLight);
 
-    // Spawn player squarely on the starting road centerline hitbox at z = 0
-    const spawnRoad = this.getPathNodeAtZ(0);
-    this.truckGroup.position.set(spawnRoad.x, spawnRoad.y, 0);
-    this.truckGroup.rotation.y = Math.atan2(spawnRoad.dx, Math.max(0.5, spawnRoad.dz));
+    // Spawn player just behind the Start/Finish Arch on the starting grid (donde inicia termina)
+    this.playerTrackS = this.loopLength - 5.5;
+    this.prevPlayerS = this.playerTrackS;
+    this.hasLaunched = false;
+    this.completedLaps = 0;
+    this.currentLap = 1;
+    const spawnNode = this.trackData.sampleAtS(this.playerTrackS);
+    const spawnProj = this.trackData.projectXZ(spawnNode.x, spawnNode.z);
+    this.playerTrackIdx = spawnProj.idx;
+    this.truckGroup.position.set(spawnNode.x, spawnNode.y + 0.04, spawnNode.z);
+    this.truckGroup.rotation.y = spawnNode.yaw;
 
     this.scene.add(this.truckGroup);
   }
@@ -1421,7 +1431,7 @@ export class CargoGame3D {
     return list;
   }
 
-  /** Build Glowing 3D Track Checkpoint Gates at 25%, 50%, 75% */
+  /** Build Glowing 3D Track Checkpoint Gates at 25%, 50%, 75% around the Closed Loop */
   private buildCheckpointGates() {
     this.checkpointGates = [];
     this.checkpointsPassed = 0;
@@ -1429,8 +1439,8 @@ export class CargoGame3D {
     const pillarMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7, roughness: 0.25 });
 
     fractions.forEach((frac) => {
-      const z = this.level.distanceMeters * frac;
-      const road = this.getPathNodeAtZ(z);
+      const s = this.loopLength * frac;
+      const road = this.trackData.sampleAtS(s);
       const gateGroup = new THREE.Group();
 
       const leftPillar = new THREE.Mesh(new THREE.BoxGeometry(0.45, 5.2, 0.45), pillarMat);
@@ -1448,10 +1458,11 @@ export class CargoGame3D {
       crossbar.position.set(0, 5.2, 0);
 
       gateGroup.add(leftPillar, rightPillar, crossbar);
-      gateGroup.position.set(road.x, road.y, z);
+      gateGroup.position.set(road.x, road.y, road.z);
+      gateGroup.rotation.y = road.yaw;
       this.scene.add(gateGroup);
 
-      this.checkpointGates.push({ z, passed: false, bannerMat });
+      this.checkpointGates.push({ s, passed: false, bannerMat });
     });
   }
 
@@ -1460,27 +1471,25 @@ export class CargoGame3D {
     this.buildGoKart();
   }
 
-  /** Finish Line Banner */
+  /** Unified Start / Finish Arch Banner at s = 0 (Donde inicia, termina tras 3 vueltas!) */
   private buildFinishLine() {
     this.finishBanner = new THREE.Group();
-    const lastNode = this.pathNodes[this.pathNodes.length - 1] || new THREE.Vector3(0, 0, this.level.distanceMeters);
+    const sfNode = this.trackData.sampleAtS(0);
 
     const pillarMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, metalness: 0.9, roughness: 0.1 });
     const leftPillar = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.45, 8.5), pillarMat);
-    leftPillar.position.set(lastNode.x - 6.2, lastNode.y + 4.25, lastNode.z);
+    leftPillar.position.set(-6.2, 4.25, 0);
     const rightPillar = leftPillar.clone();
-    rightPillar.position.set(lastNode.x + 6.2, lastNode.y + 4.25, lastNode.z);
+    rightPillar.position.set(6.2, 4.25, 0);
 
-    // Checkered Arch Banner
     const checkeredTex = this.createCheckeredTexture();
     const archMat = new THREE.MeshStandardMaterial({
       map: checkeredTex,
       roughness: 0.3,
     });
     const arch = new THREE.Mesh(new THREE.BoxGeometry(12.8, 1.8, 0.6), archMat);
-    arch.position.set(lastNode.x, lastNode.y + 7.8, lastNode.z);
+    arch.position.set(0, 7.8, 0);
 
-    // FINISH / META Label Badge
     const labelCanvas = document.createElement('canvas');
     labelCanvas.width = 256;
     labelCanvas.height = 64;
@@ -1489,18 +1498,26 @@ export class CargoGame3D {
       lCtx.fillStyle = '#ef4444';
       lCtx.fillRect(0, 0, 256, 64);
       lCtx.fillStyle = '#ffffff';
-      lCtx.font = 'black 36px sans-serif';
+      lCtx.font = 'bold 28px sans-serif';
       lCtx.textAlign = 'center';
-      lCtx.fillText('★ FINISH ★', 128, 44);
+      lCtx.fillText('★ SALIDA / META ★', 128, 42);
     }
     const labelTex = new THREE.CanvasTexture(labelCanvas);
-    const labelSign = new THREE.Mesh(
-      new THREE.PlaneGeometry(5, 1.2),
+    const labelSignFront = new THREE.Mesh(
+      new THREE.PlaneGeometry(5.6, 1.2),
       new THREE.MeshBasicMaterial({ map: labelTex, transparent: true })
     );
-    labelSign.position.set(lastNode.x, lastNode.y + 7.8, lastNode.z + 0.32);
+    labelSignFront.position.set(0, 7.8, -0.32);
+    labelSignFront.rotation.y = Math.PI;
+    const labelSignBack = new THREE.Mesh(
+      new THREE.PlaneGeometry(5.6, 1.2),
+      new THREE.MeshBasicMaterial({ map: labelTex, transparent: true })
+    );
+    labelSignBack.position.set(0, 7.8, 0.32);
 
-    this.finishBanner.add(leftPillar, rightPillar, arch, labelSign);
+    this.finishBanner.add(leftPillar, rightPillar, arch, labelSignFront, labelSignBack);
+    this.finishBanner.position.set(sfNode.x, sfNode.y, sfNode.z);
+    this.finishBanner.rotation.y = sfNode.yaw;
     this.scene.add(this.finishBanner);
   }
 
@@ -1666,25 +1683,60 @@ export class CargoGame3D {
     sound.startEngine();
   }
 
-  /** Main 60fps+ Animation & Delta-Time Physics Loop */
+  /** Set Target Frame Rate (1 FPS to 120 FPS) */
+  public setTargetFps(fps: number) {
+    this.targetFps = Math.min(120, Math.max(1, Math.round(fps)));
+  }
+
+  /** Main 1-120 FPS Animation & Sub-Stepped Delta-Time Physics Loop */
   private animate(now: number = performance.now()) {
     if (this.isDestroyed) return;
+    this.animFrameId = requestAnimationFrame(this.animate);
+
+    if (this.targetFps < 120 && this.lastRenderTimeMs > 0) {
+      const minIntervalMs = 1000 / this.targetFps;
+      if (now - this.lastRenderTimeMs < minIntervalMs - 1.5) {
+        return;
+      }
+    }
+    this.lastRenderTimeMs = now;
 
     const rawDt = this.lastFrameTimeMs > 0 ? (now - this.lastFrameTimeMs) / 1000 : 1 / 60;
     this.lastFrameTimeMs = now;
-    const dt = Math.min(0.05, Math.max(0.001, rawDt));
+    const clampedDt = Math.min(1.05, Math.max(0.001, rawDt));
 
     if (this.phase === 'DRIVING') {
-      this.updateDrivingPhase(dt, now);
+      // Sub-step physics at <= 60Hz chunks so even 1 FPS stays 100% stable on floor/checkpoints
+      const maxSubDt = 1 / 60;
+      let remaining = clampedDt;
+      let subSteps = 0;
+      while (remaining > 0.0001 && subSteps < 64) {
+        const stepDt = Math.min(maxSubDt, remaining);
+        this.updateDrivingPhase(stepDt, now);
+        remaining -= stepDt;
+        subSteps++;
+      }
     }
 
-    // Render Scene at native display refresh rate (RTX EffectComposer Bloom vs direct renderer)
     if (this.rtxEnabled && this.composer && !this.isSoftwareGl) {
       this.composer.render();
     } else {
       this.renderer.render(this.scene, this.camera);
     }
-    this.animFrameId = requestAnimationFrame(this.animate);
+
+    // Measure live rendered FPS
+    this.fpsFrameCount++;
+    if (this.fpsWindowStartMs === 0) {
+      this.fpsWindowStartMs = now;
+    } else if (now - this.fpsWindowStartMs >= 450) {
+      const measured = Math.max(
+        1,
+        Math.min(120, Math.round((this.fpsFrameCount * 1000) / (now - this.fpsWindowStartMs)))
+      );
+      this.fpsFrameCount = 0;
+      this.fpsWindowStartMs = now;
+      this.callbacks.onFpsChange?.(measured);
+    }
   }
 
   /** Setup Post-Processing Composer (UnrealBloomPass + ACES OutputPass) for RTX Mode */
@@ -1717,7 +1769,7 @@ export class CargoGame3D {
     this.scene.environment = this.rtxEnabled
       ? (this.rtxEnvTexture || this.standardEnvTexture || null)
       : (this.standardEnvTexture || null);
-    this.renderer.toneMappingExposure = this.rtxEnabled ? 1.24 : 1.32;
+    this.renderer.toneMappingExposure = this.rtxEnabled ? 1.18 : 1.24;
 
     if (this.headlightSpot) {
       this.headlightSpot.intensity = this.rtxEnabled ? 7.5 : 0;
@@ -1726,14 +1778,17 @@ export class CargoGame3D {
       this.underglowLight.intensity = this.rtxEnabled ? 2.4 : 0;
     }
     this.rtxMaterials.forEach((mat) => {
-      mat.clearcoat = this.rtxEnabled ? 0.95 : 0;
-      mat.envMapIntensity = this.rtxEnabled ? 1.75 : 0.6;
+      mat.clearcoat = this.rtxEnabled ? 0.95 : 0.2;
+      mat.envMapIntensity = this.rtxEnabled ? 1.95 : 0.7;
       mat.needsUpdate = true;
     });
   }
 
   private startLoop() {
     this.lastFrameTimeMs = performance.now();
+    this.lastRenderTimeMs = 0;
+    this.fpsWindowStartMs = performance.now();
+    this.fpsFrameCount = 0;
     this.animFrameId = requestAnimationFrame(this.animate);
   }
 
@@ -1801,35 +1856,43 @@ export class CargoGame3D {
     if (this.bumpCooldown > 0) this.bumpCooldown -= dt;
 
     this.truckGroup.position.add(this._moveVec);
-    if (Math.abs(this.lateralBumpVel) > 0.01) {
-      this.truckGroup.position.x += this.lateralBumpVel * dt;
-      this.lateralBumpVel *= Math.exp(-8 * dt);
+    if (Math.abs(this.lateralBumpVelX) > 0.01 || Math.abs(this.lateralBumpVelZ) > 0.01) {
+      this.truckGroup.position.x += this.lateralBumpVelX * dt;
+      this.truckGroup.position.z += this.lateralBumpVelZ * dt;
+      const dampBump = Math.exp(-8 * dt);
+      this.lateralBumpVelX *= dampBump;
+      this.lateralBumpVelZ *= dampBump;
     }
 
-    // Prevent driving backwards off the start of the track
-    if (this.truckGroup.position.z < -55) {
-      this.truckGroup.position.z = -55;
-      this.speed = Math.max(0, this.speed);
-    }
+    // Closed-Loop Track Projection & Guardrail Wall Collisions (360° around circuit)
+    const proj = this.trackData.projectXZ(
+      this.truckGroup.position.x,
+      this.truckGroup.position.z,
+      this.playerTrackIdx
+    );
+    this.playerTrackIdx = proj.idx;
+    this.prevPlayerS = this.playerTrackS;
+    this.playerTrackS = proj.s;
 
-    // Track Guardrail Wall Collisions (rails sit at road.x +/- 5.8)
-    const roadAtKart = this.getPathNodeAtZ(this.truckGroup.position.z);
     const maxCorridorOffset = 4.75;
-    const dxFromRoad = this.truckGroup.position.x - roadAtKart.x;
-    if (Math.abs(dxFromRoad) > maxCorridorOffset) {
-      const wallSign = Math.sign(dxFromRoad);
-      this.truckGroup.position.x = roadAtKart.x + wallSign * maxCorridorOffset;
-      this.lateralBumpVel = -wallSign * Math.max(4.5, Math.abs(this.speed) * 0.35);
+    if (Math.abs(proj.lateralOffset) > maxCorridorOffset) {
+      const wallSign = Math.sign(proj.lateralOffset);
+      this.truckGroup.position.x = proj.point.x + proj.point.rx * wallSign * maxCorridorOffset;
+      this.truckGroup.position.z = proj.point.z + proj.point.rz * wallSign * maxCorridorOffset;
+      const bounceMag = Math.max(4.5, Math.abs(this.speed) * 0.35);
+      this.lateralBumpVelX = -proj.point.rx * wallSign * bounceMag;
+      this.lateralBumpVelZ = -proj.point.rz * wallSign * bounceMag;
 
-      // Gently align yaw toward the track tangent so karts slide instead of sticking
-      const tangentYaw = Math.atan2(roadAtKart.dx, Math.max(0.5, roadAtKart.dz));
-      this.truckGroup.rotation.y = THREE.MathUtils.lerp(this.truckGroup.rotation.y, tangentYaw, 0.35);
+      let dYaw = proj.point.yaw - this.truckGroup.rotation.y;
+      while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+      while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+      this.truckGroup.rotation.y += dYaw * 0.35;
       this.speed *= 0.86;
 
       this._tmpSmokePos.set(
-        this.truckGroup.position.x + wallSign * 0.9,
+        this.truckGroup.position.x + proj.point.rx * wallSign * 0.9,
         this.truckGroup.position.y + 0.45,
-        this.truckGroup.position.z
+        this.truckGroup.position.z + proj.point.rz * wallSign * 0.9
       );
       this.emitTireSmoke(this._tmpSmokePos, 'orange');
       if (this.bumpCooldown <= 0) {
@@ -1838,12 +1901,39 @@ export class CargoGame3D {
       }
     }
 
-    // Update distance traveled & current Lap
-    this.distanceTraveled = Math.max(0, this.truckGroup.position.z);
-    this.currentLap = Math.min(
-      this.totalLaps,
-      1 + Math.floor((this.distanceTraveled / this.level.distanceMeters) * this.totalLaps)
-    );
+    // Detect crossing Start/Finish Line (s = 0) forward on the closed loop
+    const crossedStartForward =
+      this.prevPlayerS > this.loopLength * 0.72 && this.playerTrackS < this.loopLength * 0.28;
+
+    if (crossedStartForward) {
+      if (!this.hasLaunched && this.checkpointsPassed === 0) {
+        this.hasLaunched = true;
+      } else if (this.checkpointsPassed >= this.checkpointGates.length) {
+        if (this.currentLap < this.totalLaps) {
+          this.completedLaps += 1;
+          this.currentLap = this.completedLaps + 1;
+          this.checkpointsPassed = 0;
+          this.checkpointGates.forEach((cp) => {
+            cp.passed = false;
+            cp.bannerMat.color.setHex(0x38bdf8);
+            cp.bannerMat.emissive.setHex(0x0284c7);
+          });
+          sound.playTurboBoost();
+        } else if (this.gameMode !== 'balloon_battle') {
+          this.distanceTraveled = this.totalRaceMeters;
+          this.triggerLevelComplete();
+          return;
+        }
+      }
+    }
+
+    // Total 3-Lap Closed-Loop Distance (guard against reversing behind s = 0 right after launch)
+    const behindLineLap1 =
+      this.completedLaps === 0 && this.checkpointsPassed === 0 && this.playerTrackS > this.loopLength * 0.72;
+    this.distanceTraveled =
+      !this.hasLaunched || behindLineLap1
+        ? 0
+        : Math.min(this.totalRaceMeters, this.completedLaps * this.loopLength + this.playerTrackS);
 
     // Throttled HUD telemetry (keeps React off the 60fps hot path)
     const roundedDist = Math.floor(this.distanceTraveled);
@@ -1852,7 +1942,7 @@ export class CargoGame3D {
       this.lastHudSyncTimeMs = nowMs;
       if (roundedDist !== this.lastEmittedDist) {
         this.lastEmittedDist = roundedDist;
-        this.callbacks.onDistanceChange(roundedDist, this.level.distanceMeters);
+        this.callbacks.onDistanceChange(roundedDist, this.totalRaceMeters);
       }
       if (roundedSpeed !== this.lastEmittedSpeed) {
         this.lastEmittedSpeed = roundedSpeed;
@@ -1875,9 +1965,9 @@ export class CargoGame3D {
     // Trigger upward jump impulse on cresting 3D Jump Ramps
     for (let r = 0; r < this.jumpRamps.length; r++) {
       const ramp = this.jumpRamps[r];
+      const dxRamp = this.truckGroup.position.x - ramp.x;
       const dzRamp = this.truckGroup.position.z - ramp.z;
-      const dxRamp = Math.abs(this.truckGroup.position.x - ramp.x);
-      if (dxRamp < 3.2 && dzRamp > 2.2 && dzRamp < 3.8 && this.isGrounded && Math.abs(this.speed) > 10) {
+      if (dxRamp * dxRamp + dzRamp * dzRamp < 10.5 && this.isGrounded && Math.abs(this.speed) > 10) {
         this.verticalVel = Math.max(this.verticalVel, 8.8);
         this.isGrounded = false;
         this.boostTimer = Math.max(this.boostTimer, 0.9);
@@ -1955,17 +2045,19 @@ export class CargoGame3D {
       this.drivingInputs.horn = false;
     }
 
-    // Smooth Frame-Rate Independent 60fps Camera Chase & Dynamic FOV
+    // Smooth Frame-Rate Independent 60fps 360° Camera Chase & Dynamic FOV
     this._camOffset.set(0, 4.5, -8.5);
     this._camOffset.applyAxisAngle(this._yAxis, this.truckGroup.rotation.y);
     this._camTarget.copy(this.truckGroup.position).add(this._camOffset);
 
     const camAlpha = 1 - Math.exp(-7.5 * dt);
     this.camera.position.lerp(this._camTarget, camAlpha);
+    const fwdX = Math.sin(this.truckGroup.rotation.y);
+    const fwdZ = Math.cos(this.truckGroup.rotation.y);
     this._camLookAt.set(
-      this.truckGroup.position.x,
+      this.truckGroup.position.x + fwdX * 3.0,
       this.truckGroup.position.y + 1.5,
-      this.truckGroup.position.z + 3.0
+      this.truckGroup.position.z + fwdZ * 3.0
     );
     this.camera.lookAt(this._camLookAt);
 
@@ -1976,30 +2068,30 @@ export class CargoGame3D {
       this.camera.updateProjectionMatrix();
     }
 
-    // Update Checkpoints Passed
-    for (let c = 0; c < this.checkpointGates.length; c++) {
-      const cp = this.checkpointGates[c];
-      if (!cp.passed && this.distanceTraveled >= cp.z) {
-        cp.passed = true;
-        this.checkpointsPassed += 1;
-        cp.bannerMat.color.setHex(0x22c55e);
-        cp.bannerMat.emissive.setHex(0x16a34a);
-        sound.playItemBoxHit();
+    // Update Checkpoints Passed along the Current Lap (25%, 50%, 75%)
+    if (this.hasLaunched) {
+      for (let c = 0; c < this.checkpointGates.length; c++) {
+        const cp = this.checkpointGates[c];
+        if (!cp.passed && Math.abs(this.playerTrackS - cp.s) < 16.0) {
+          // Enforce sequential checkpoint order (or passing earlier ones)
+          if (c === this.checkpointsPassed || this.playerTrackS >= cp.s) {
+            cp.passed = true;
+            this.checkpointsPassed += 1;
+            cp.bannerMat.color.setHex(0x22c55e);
+            cp.bannerMat.emissive.setHex(0x16a34a);
+            sound.playItemBoxHit();
+          }
+        }
       }
     }
 
-    // Check Win / Loop Condition per GameMode
+    // Balloon Battle Timer & Win Condition
     if (this.gameMode === 'balloon_battle') {
       this.battleTimerSec = Math.max(0, this.battleTimerSec - dt);
-      if (this.truckGroup.position.z >= this.level.distanceMeters - 10) {
-        this.truckGroup.position.z = 12;
-      }
       const aliveBots = this.aiRivals.filter((a) => a.balloonsLeft > 0).length;
       if (this.battleTimerSec <= 0 || aliveBots === 0) {
         this.triggerLevelComplete();
       }
-    } else if (this.distanceTraveled >= this.level.distanceMeters) {
-      this.triggerLevelComplete();
     }
   }
 
@@ -2060,7 +2152,7 @@ export class CargoGame3D {
   private getFakeBoxTexture(): THREE.Texture {
     if (this.fakeBoxTexture) return this.fakeBoxTexture;
     const loader = new THREE.TextureLoader();
-    const tex = loader.load('/assets/aistudio/image_8efb3770.png');
+    const tex = loader.load('./assets/aistudio/image_8efb3770.png');
     tex.colorSpace = THREE.SRGBColorSpace;
     this.fakeBoxTexture = tex;
     return tex;
@@ -2099,18 +2191,17 @@ export class CargoGame3D {
     return trapGroup;
   }
 
-  /** Build Mario Kart 3D Rotating Colorful ? Item Boxes & ¿ Trap Boxes across track */
+  /** Build Mario Kart 3D Rotating Colorful ? Item Boxes & ¿ Trap Boxes around the Closed Loop */
   private buildItemBoxes() {
     this.itemBoxes = [];
     if (this.gameMode === 'time_trial') return;
 
-    const totalLength = this.level.distanceMeters;
-    const boxDistances = [60, 140, 230, 320, 410, 520, 640, 760, 880, 1000];
+    const boxFracs = [0.06, 0.16, 0.28, 0.40, 0.52, 0.64, 0.76, 0.88];
     const rainbowTex = this.getRainbowItemBoxTexture();
 
-    boxDistances.forEach((zDist, rowIdx) => {
-      if (zDist > totalLength - 110) return;
-      const node = this.getPathNodeAtZ(zDist);
+    boxFracs.forEach((frac, rowIdx) => {
+      const sDist = this.loopLength * frac;
+      const node = this.trackData.sampleAtS(sDist);
 
       [-2.8, 0, 2.8].forEach((xOffset) => {
         const boxGroup = new THREE.Group();
@@ -2132,15 +2223,23 @@ export class CargoGame3D {
         );
         boxGroup.add(boxMesh, innerWire);
 
-        boxGroup.position.set(node.x + xOffset, node.y + 1.2, zDist);
+        boxGroup.position.set(
+          node.x + node.rx * xOffset,
+          node.y + 1.2,
+          node.z + node.rz * xOffset
+        );
         this.scene.add(boxGroup);
         this.itemBoxes.push(boxGroup);
       });
 
-      // Spawn a colorful ¿ Trap Box on alternating rows so players see it right on track
-      if (rowIdx === 1 || rowIdx === 3) {
+      if (rowIdx === 1 || rowIdx === 4) {
         const trapOffset = rowIdx === 1 ? 1.45 : -1.45;
-        const trapPos = new THREE.Vector3(node.x + trapOffset, node.y + 1.2, zDist + 3.5);
+        const aheadNode = this.trackData.sampleAtS(sDist + 4.0);
+        const trapPos = new THREE.Vector3(
+          aheadNode.x + aheadNode.rx * trapOffset,
+          aheadNode.y + 1.2,
+          aheadNode.z + aheadNode.rz * trapOffset
+        );
         const trapMesh = this.buildColorfulTrapBoxMesh();
         trapMesh.position.copy(trapPos);
         this.scene.add(trapMesh);
@@ -2155,23 +2254,33 @@ export class CargoGame3D {
     });
   }
 
-  /** Build AI Mario Kart Competitor Karts (facing +Z) with real RiiStudio 3D Drivers */
+  /** Build AI Mario Kart Competitor Karts staggered behind Start/Finish Arch on the Closed Loop */
   private buildAIRivals() {
     this.aiRivals = [];
     if (this.gameMode === 'time_trial') return;
 
-    // Select 12 AI bot drivers excluding the player's current plugin
     const available = DEFAULT_PLUGINS.filter((p) => p.id !== this.driverPlugin.id);
     const mkwiiDrivers: DriverPlugin[] = [];
     for (let i = 0; i < 12; i++) {
       mkwiiDrivers.push(available[i % available.length]);
     }
 
-    const wTireMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.85 });
-    const wGoldMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.9, roughness: 0.15 });
-    const wGeo = new THREE.CylinderGeometry(0.38, 0.38, 0.32, 12);
+    const wTireMat = new THREE.MeshPhysicalMaterial({
+      color: 0x0f172a,
+      roughness: 0.72,
+      bumpMap: getTireTreadBumpTexture(),
+      bumpScale: 0.04,
+    });
+    const wGoldMat = new THREE.MeshPhysicalMaterial({
+      color: 0xf59e0b,
+      metalness: 0.95,
+      roughness: 0.12,
+      clearcoat: 1.0,
+      envMapIntensity: 2.0,
+    });
+    const wGeo = new THREE.CylinderGeometry(0.38, 0.38, 0.32, 16);
     wGeo.rotateZ(Math.PI / 2);
-    const rimGeo = new THREE.CylinderGeometry(0.2, 0.2, 0.34, 10);
+    const rimGeo = new THREE.CylinderGeometry(0.2, 0.2, 0.34, 12);
     rimGeo.rotateZ(Math.PI / 2);
 
     mkwiiDrivers.forEach((driver, index) => {
@@ -2179,44 +2288,41 @@ export class CargoGame3D {
       const charId = driver.characterId || 'mb_mii_m';
       const riiInfo = getRiiModelById(charId);
       const colorStr = driver.primaryColor || riiInfo.primaryColor || '#3b82f6';
-      const kartMat = this.createHubertMaterial(colorStr, 0.2, 0.5);
+      const kartMat = this.createHubertMaterial(colorStr, 0.14, 0.62);
 
-      // 3D Go-Kart Nose Fairing Bumper (+Z)
       const noseMesh = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.26, 0.75), kartMat);
       noseMesh.position.set(0, 0.34, 0.95);
+      noseMesh.castShadow = !this.isSoftwareGl;
       group.add(noseMesh);
 
-      // 3D Kart Body Chassis
       const bodyMesh = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.32, 1.85), kartMat);
       bodyMesh.position.y = 0.34;
       bodyMesh.castShadow = !this.isSoftwareGl;
       group.add(bodyMesh);
 
-      // Side Pods
       const leftPod = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.28, 1.4), kartMat);
       leftPod.position.set(-0.85, 0.32, -0.05);
       const rightPod = leftPod.clone();
       rightPod.position.set(0.85, 0.32, -0.05);
       group.add(leftPod, rightPod);
 
-      // Kart Wheels with Gold Rims
       [[-0.95, 0.38, 0.65], [0.95, 0.38, 0.65], [-0.98, 0.42, -0.85], [0.98, 0.42, -0.85]].forEach((pos) => {
         const wGroup = new THREE.Group();
         const tire = new THREE.Mesh(wGeo, wTireMat);
+        tire.castShadow = !this.isSoftwareGl;
         const rim = new THREE.Mesh(rimGeo, wGoldMat);
         wGroup.add(tire, rim);
         wGroup.position.set(pos[0], pos[1], pos[2]);
         group.add(wGroup);
       });
 
-      // Real RiiStudio 3D Character seated in AI Kart
       const seatMount = new THREE.Group();
       seatMount.position.set(0, 0.34, -0.2);
       group.add(seatMount);
 
       buildRiiStudioCharacterMesh(charId, {
         pose: 'drive',
-        useHubertShader: true,
+        useHubertShader: false,
         targetHeight: 1.32,
         isLado: driver.id === 'lado_dog' || driver.name.toLowerCase().includes('lado'),
       })
@@ -2225,17 +2331,21 @@ export class CargoGame3D {
             seatMount.add(charMesh);
           }
         })
-        .catch(() => {
-          // keep kart chassis if asset load fails
-        });
+        .catch(() => {});
 
-      // Stagger 12 AI bots across starting grid rows squarely on the track hitbox
       const gridRow = Math.floor(index / 2);
       const gridSide = index % 2 === 0 ? 1 : -1;
-      const startZ = -10 - gridRow * 7;
-      const startNode = this.getPathNodeAtZ(startZ);
+      const offsetBehind = 10.5 + gridRow * 6.5;
+      const startS = this.loopLength - offsetBehind;
+      const startNode = this.trackData.sampleAtS(startS);
       const startX = gridSide * 2.2;
-      group.position.set(startNode.x + startX, startNode.y + 0.04, startZ);
+
+      group.position.set(
+        startNode.x + startNode.rx * startX,
+        startNode.y + 0.04,
+        startNode.z + startNode.rz * startX
+      );
+      group.rotation.y = startNode.yaw;
 
       const balloonMeshes =
         this.gameMode === 'balloon_battle' ? this.attachKartBalloons(group, 3) : [];
@@ -2248,10 +2358,14 @@ export class CargoGame3D {
         group,
         mesh: bodyMesh,
         speed:
-          (13 + Math.random() * 7) *
+          (14 + Math.random() * 6.5) *
           ENGINE_CLASSES[this.engineCC].aiSpeedMultiplier *
           (this.gameMode === 'vs_race' ? 1.04 : 1.0),
-        progressZ: startZ,
+        trackS: startS,
+        trackIdx: 0,
+        lap: 1,
+        hasLaunched: false,
+        gridOffsetBehind: offsetBehind,
         lateralOffset: startX,
         lateralVel: 0,
         spinoutTimer: 0,
@@ -2329,46 +2443,46 @@ export class CargoGame3D {
         const bananaGeo = new THREE.CylinderGeometry(0.5, 0.5, 0.2, 8);
         const bananaMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, roughness: 0.2 });
         const bananaMesh = new THREE.Mesh(bananaGeo, bananaMat);
-        const dropPos = this.truckGroup.position.clone().add(new THREE.Vector3(0, 0, -2.5));
+        const backOffset = new THREE.Vector3(0, 0, -2.5).applyAxisAngle(this._yAxis, this.truckGroup.rotation.y);
+        const dropPos = this.truckGroup.position.clone().add(backOffset);
         bananaMesh.position.copy(dropPos);
         this.scene.add(bananaMesh);
-        this.activeItemsOnTrack.push({ mesh: bananaMesh, type: 'banana', pos: dropPos });
+        this.activeItemsOnTrack.push({ mesh: bananaMesh, type: 'banana', pos: dropPos, graceTimer: 0.8, owner: 'player' });
         sound.playCargoImpact(0.4);
       } else if (itemType === 'lightning') {
         sound.playItemBoxHit();
         this.aiRivals.forEach((ai) => {
           ai.group.scale.set(0.5, 0.5, 0.5);
-          ai.progressZ = Math.max(0, ai.progressZ - 4);
+          ai.trackS = ((ai.trackS - 4) + this.loopLength) % this.loopLength;
           setTimeout(() => {
             if (!this.isDestroyed) ai.group.scale.set(1, 1, 1);
           }, 5000);
         });
       } else if (itemType === 'red_shell') {
         sound.playTurboBoost();
-        // Hit closest rival ahead of player
-        const playerZ = this.truckGroup.position.z;
+        const playerProg = this.getPlayerTotalProgress();
         const target = this.aiRivals
-          .filter((ai) => ai.progressZ > playerZ)
-          .sort((a, b) => a.progressZ - b.progressZ)[0];
+          .filter((ai) => this.getAITotalProgress(ai) > playerProg)
+          .sort((a, b) => this.getAITotalProgress(a) - this.getAITotalProgress(b))[0];
         if (target) {
-          target.progressZ -= 12;
+          target.trackS = ((target.trackS - 12) + this.loopLength) % this.loopLength;
           target.spinoutTimer = 1.0;
           this.popAIBalloon(target);
           sound.playCargoImpact(0.8);
         }
       } else if (itemType === 'tnt_bomb') {
         sound.playCargoImpact(1.0);
-        const playerZ = this.truckGroup.position.z;
+        const playerPos = this.truckGroup.position;
         this.aiRivals.forEach((ai) => {
-          if (Math.abs(ai.progressZ - playerZ) < 24) {
-            ai.progressZ -= 10;
+          if (ai.group.position.distanceTo(playerPos) < 24) {
+            ai.trackS = ((ai.trackS - 10) + this.loopLength) % this.loopLength;
             ai.spinoutTimer = 1.1;
             this.popAIBalloon(ai);
           }
         });
       } else if (itemType === 'fake_box') {
         const backward = new THREE.Vector3(0, 0, -3.4).applyAxisAngle(
-          new THREE.Vector3(0, 1, 0),
+          this._yAxis,
           this.truckGroup.rotation.y
         );
         const dropPos = this.truckGroup.position.clone().add(backward);
@@ -2482,7 +2596,7 @@ export class CargoGame3D {
         if (item.owner === 'ai' && item.graceTimer && item.graceTimer > 0) continue;
         if (ai.spinoutTimer <= 0 && ai.group.position.distanceTo(item.pos) < 1.9) {
           ai.spinoutTimer = 1.15;
-          ai.progressZ -= item.type === 'fake_box' ? 4.0 : 2.5;
+          ai.trackS = ((ai.trackS - (item.type === 'fake_box' ? 4.0 : 2.5)) + this.loopLength) % this.loopLength;
           this.popAIBalloon(ai);
           this.emitTireSmoke(item.pos.clone(), 'orange');
           sound.playCargoImpact(0.65);
@@ -2533,7 +2647,8 @@ export class CargoGame3D {
           const push = minDist - dist + 0.05;
           this.truckGroup.position.x += nx * push;
           this.truckGroup.position.z += nz * push;
-          this.lateralBumpVel += nx * 8.0;
+          this.lateralBumpVelX += nx * 8.0;
+          this.lateralBumpVelZ += nz * 8.0;
           this.speed = this.speed >= 0 ? -Math.max(3.5, this.speed * 0.35) : 3.5;
 
           this.emitTireSmoke(this.truckGroup.position.clone().add(new THREE.Vector3(0, 0.5, 0)), 'orange');
@@ -2545,56 +2660,65 @@ export class CargoGame3D {
       }
     }
 
-    // 4. Update AI Rivals Movement & Kart-to-Kart Collisions (Player <-> Bots & Bot <-> Bot)
+    // 4. Update AI Rivals Movement around 3-Lap Closed Loop & Kart-to-Kart Collisions
     let aheadCount = 0;
-    const playerZ = this.truckGroup.position.z;
+    const playerTotalProg = this.getPlayerTotalProgress();
 
     this.aiRivals.forEach((ai, idx) => {
-      // Spinout recovery for hit bots
       if (ai.spinoutTimer > 0) {
         ai.spinoutTimer -= dt;
       }
 
-      // Rubberbanding / Catch-up AI balance
       let effectiveSpeed = ai.spinoutTimer > 0 ? 4.0 : ai.speed;
-      const distToPlayer = ai.progressZ - playerZ;
+      const aiTotalProg = this.getAITotalProgress(ai);
+      const distToPlayer = aiTotalProg - playerTotalProg;
 
       if (ai.spinoutTimer <= 0) {
-        if (distToPlayer < -25) {
-          effectiveSpeed *= 1.2;
-        } else if (distToPlayer > 35) {
+        if (distToPlayer < -30) {
+          effectiveSpeed *= 1.18;
+        } else if (distToPlayer > 40) {
           effectiveSpeed *= 0.88;
         }
       }
 
-      ai.progressZ += effectiveSpeed * dt;
-      if (this.gameMode === 'balloon_battle' && ai.progressZ >= this.level.distanceMeters - 10) {
-        ai.progressZ = 10;
+      ai.trackS += effectiveSpeed * dt;
+      if (ai.trackS >= this.loopLength) {
+        ai.trackS -= this.loopLength;
+        if (!ai.hasLaunched) {
+          ai.hasLaunched = true;
+        } else {
+          ai.lap += 1;
+        }
       }
 
-      // Track pathfinding along interpolated winding nodes
-      const road = this.getPathNodeAtZ(ai.progressZ);
-      const turnAngle = Math.atan2(road.dx, Math.max(0.5, road.dz));
+      const road = this.trackData.sampleAtS(ai.trackS);
 
       if (ai.spinoutTimer > 0) {
         ai.group.rotation.y += 12 * dt;
       } else {
-        ai.group.rotation.y = turnAngle * 0.85;
+        let dYaw = road.yaw - ai.group.rotation.y;
+        while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+        while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+        ai.group.rotation.y += dYaw * Math.min(1, 10 * dt);
       }
-      ai.group.rotation.z = -turnAngle * 0.25;
 
-      // Smooth lateral lane weaving + collision bump offset
       const desiredLane = Math.sin(Date.now() * 0.0014 + idx * 1.5) * 2.1 + (idx % 2 === 0 ? 1.1 : -1.1);
       ai.lateralOffset = THREE.MathUtils.lerp(ai.lateralOffset, desiredLane, 2.2 * dt) + ai.lateralVel * dt;
       ai.lateralVel *= Math.exp(-7 * dt);
       ai.lateralOffset = THREE.MathUtils.clamp(ai.lateralOffset, -4.4, 4.4);
 
-      ai.group.position.set(road.x + ai.lateralOffset, road.y, ai.progressZ);
+      ai.group.position.set(
+        road.x + road.rx * ai.lateralOffset,
+        road.y + 0.04,
+        road.z + road.rz * ai.lateralOffset
+      );
 
-      // AI Item Dropping (Bananas & Colorful ¿ Boxes)
-      if (Math.random() < 0.0022 && ai.progressZ > playerZ && ai.progressZ < playerZ + 40) {
+      // AI Item Dropping behind their heading
+      if (Math.random() < 0.0022 && distToPlayer > 4 && distToPlayer < 40) {
+        const backVec = new THREE.Vector3(0, 0, -2.6).applyAxisAngle(this._yAxis, ai.group.rotation.y);
         if (Math.random() < 0.45) {
-          const dropPos = ai.group.position.clone().add(new THREE.Vector3(0, 1.05, -2.5));
+          const dropPos = ai.group.position.clone().add(backVec);
+          dropPos.y += 1.05;
           const trapMesh = this.buildColorfulTrapBoxMesh();
           trapMesh.position.copy(dropPos);
           this.scene.add(trapMesh);
@@ -2609,7 +2733,8 @@ export class CargoGame3D {
           const bananaGeo = new THREE.CylinderGeometry(0.5, 0.5, 0.2, 8);
           const bananaMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, roughness: 0.2 });
           const bananaMesh = new THREE.Mesh(bananaGeo, bananaMat);
-          const dropPos = ai.group.position.clone().add(new THREE.Vector3(0, 0.2, -1.8));
+          const dropPos = ai.group.position.clone().add(backVec);
+          dropPos.y += 0.2;
           bananaMesh.position.copy(dropPos);
           this.scene.add(bananaMesh);
           this.activeItemsOnTrack.push({
@@ -2634,17 +2759,10 @@ export class CargoGame3D {
         const dSq = dx * dx + dz * dz;
         if (dSq < botMinDist * botMinDist) {
           const d = Math.max(0.05, Math.sqrt(dSq));
-          const nx = dx / d;
-          const nz = dz / d;
           const push = (botMinDist - d) * 0.5;
-          a.lateralOffset = THREE.MathUtils.clamp(a.lateralOffset + nx * push, -4.4, 4.4);
-          b.lateralOffset = THREE.MathUtils.clamp(b.lateralOffset - nx * push, -4.4, 4.4);
-          a.progressZ += nz * push;
-          b.progressZ -= nz * push;
-          a.group.position.x += nx * push;
-          a.group.position.z += nz * push;
-          b.group.position.x -= nx * push;
-          b.group.position.z -= nz * push;
+          const latSign = a.lateralOffset >= b.lateralOffset ? 1 : -1;
+          a.lateralOffset = THREE.MathUtils.clamp(a.lateralOffset + latSign * push, -4.4, 4.4);
+          b.lateralOffset = THREE.MathUtils.clamp(b.lateralOffset - latSign * push, -4.4, 4.4);
         }
       }
     }
@@ -2663,27 +2781,19 @@ export class CargoGame3D {
         const overlap = kartCollisionDist - dist;
 
         if (this.starTimer > 0) {
-          // Star power blasts rival karts out of the way
           ai.spinoutTimer = 1.15;
-          ai.lateralVel -= nx * 12;
-          ai.progressZ -= Math.max(2.5, Math.abs(nz) * 4.5);
+          ai.lateralVel += (Math.random() > 0.5 ? 1 : -1) * 10;
+          ai.trackS = ((ai.trackS - 3.5) + this.loopLength) % this.loopLength;
           this.popAIBalloon(ai);
           sound.playCargoImpact(0.95);
         } else {
-          // Separate both karts cleanly
           this.truckGroup.position.x += nx * overlap * 0.55;
           this.truckGroup.position.z += nz * overlap * 0.55;
-          ai.lateralOffset = THREE.MathUtils.clamp(ai.lateralOffset - nx * overlap * 0.55, -4.4, 4.4);
-          ai.progressZ -= nz * overlap * 0.55;
-          ai.group.position.x -= nx * overlap * 0.55;
-          ai.group.position.z -= nz * overlap * 0.55;
-
-          // Arcade bounce & momentum transfer
-          this.lateralBumpVel += nx * 8.5;
-          ai.lateralVel -= nx * 8.5;
-          if (nz < -0.35 && this.speed > ai.speed) {
+          this.lateralBumpVelX += nx * 8.5;
+          this.lateralBumpVelZ += nz * 8.5;
+          ai.lateralVel -= (Math.sign(ai.lateralOffset) || 1) * 4.0;
+          if (this.speed > ai.speed) {
             this.speed = Math.max(6, this.speed * 0.85);
-            ai.progressZ += 0.45;
           }
 
           this.emitTireSmoke(
@@ -2697,7 +2807,7 @@ export class CargoGame3D {
         }
       }
 
-      if (ai.progressZ > this.truckGroup.position.z) {
+      if (this.getAITotalProgress(ai) > playerTotalProg) {
         aheadCount++;
       }
     });
@@ -2719,13 +2829,14 @@ export class CargoGame3D {
       this.lastEmittedPos = this.racePosition;
       this.lastEmittedSparks = this.driftSparks;
 
-      const totalMeters = Math.max(1, this.level.distanceMeters);
+      const totalMeters = Math.max(1, this.totalRaceMeters);
       const unsortedRacers = [
         {
           id: 'player',
           characterId: this.driverPlugin.characterId || 'mb_mii_m',
           name: this.driverPlugin.name,
-          progressZ: playerZ,
+          totalProg: playerTotalProg,
+          lapPct: this.hasLaunched ? (this.playerTrackS / this.loopLength) * 100 : 0,
           isPlayer: true,
           color: this.truckConfig.color || this.driverPlugin.primaryColor || '#0284c7',
         },
@@ -2733,19 +2844,21 @@ export class CargoGame3D {
           id: ai.id,
           characterId: ai.characterId,
           name: ai.driverName,
-          progressZ: ai.progressZ,
+          totalProg: this.getAITotalProgress(ai),
+          lapPct: ai.hasLaunched ? (ai.trackS / this.loopLength) * 100 : 0,
           isPlayer: false,
           color: ai.color,
         })),
       ];
 
-      unsortedRacers.sort((a, b) => b.progressZ - a.progressZ);
+      unsortedRacers.sort((a, b) => b.totalProg - a.totalProg);
       const standings: RaceStandingEntry[] = unsortedRacers.map((r, idx) => ({
         id: r.id,
         characterId: r.characterId,
         name: r.name,
         position: idx + 1,
-        progressPct: Math.min(100, Math.max(0, (r.progressZ / totalMeters) * 100)),
+        progressPct: Math.min(100, Math.max(0, (r.totalProg / totalMeters) * 100)),
+        lapProgressPct: Math.min(100, Math.max(0, r.lapPct)),
         isPlayer: r.isPlayer,
         color: r.color,
       }));
@@ -2774,41 +2887,36 @@ export class CargoGame3D {
     }
   }
 
-  /** Interpolated track centerline & tangent at any Z coordinate (includes starting grid z < 0) */
-  private getPathNodeAtZ(z: number): { x: number; y: number; dx: number; dz: number } {
-    if (this.pathNodes.length === 0) return { x: 0, y: 0, dx: 0, dz: 1 };
-    const span = Math.max(1, this.trackEndZ - this.trackStartZ);
-    const t = Math.min(1, Math.max(0, (z - this.trackStartZ) / span));
-    const exactIdx = t * (this.pathNodes.length - 1);
-    const i0 = Math.floor(exactIdx);
-    const i1 = Math.min(this.pathNodes.length - 1, i0 + 1);
-    const alpha = exactIdx - i0;
-    const n0 = this.pathNodes[i0];
-    const n1 = this.pathNodes[i1];
-    return {
-      x: THREE.MathUtils.lerp(n0.x, n1.x, alpha),
-      y: THREE.MathUtils.lerp(n0.y, n1.y, alpha),
-      dx: n1.x - n0.x,
-      dz: Math.max(0.01, n1.z - n0.z),
-    };
+  private getPlayerTotalProgress(): number {
+    if (!this.hasLaunched) {
+      return -(this.loopLength - this.playerTrackS);
+    }
+    return this.completedLaps * this.loopLength + this.playerTrackS;
+  }
+
+  private getAITotalProgress(ai: typeof this.aiRivals[number]): number {
+    if (!ai.hasLaunched) {
+      return -(this.loopLength - ai.trackS);
+    }
+    return (ai.lap - 1) * this.loopLength + ai.trackS;
   }
 
   /** Raycasted Solid Track Floor & Ramp Hitbox Height Helper */
   private getFloorHeightAt(x: number, currentY: number, z: number): number {
-    const road = this.getPathNodeAtZ(z);
-    const distFromCenter = Math.abs(x - road.x);
+    const proj = this.trackData.projectXZ(x, z, this.playerTrackIdx);
+    const distFromCenter = Math.abs(proj.lateralOffset);
     const analyticalDeckY =
       distFromCenter < 5.6
-        ? road.y + 0.04
-        : road.y - 0.16 + (distFromCenter - 5.6) * 0.2;
+        ? proj.point.y + 0.04
+        : proj.point.y - 0.22 + (distFromCenter - 5.6) * 0.18;
 
     if (this.floorColliders.length > 0) {
-      this._rayOrigin.set(x, Math.max(currentY, road.y) + 4.5, z);
+      this._rayOrigin.set(x, Math.max(currentY, proj.point.y) + 4.5, z);
       this.floorRaycaster.set(this._rayOrigin, this._downDir);
       const hits = this.floorRaycaster.intersectObjects(this.floorColliders, false);
       if (hits.length > 0) {
         const hitY = hits[0].point.y;
-        return distFromCenter < 5.6 ? Math.max(hitY, road.y + 0.04) : hitY;
+        return distFromCenter < 5.6 ? Math.max(hitY, proj.point.y + 0.04) : hitY;
       }
     }
     return analyticalDeckY;
@@ -2816,12 +2924,12 @@ export class CargoGame3D {
 
   /** Calculate Terrain height helper */
   private getTerrainHeightAt(x: number, z: number): number {
-    const road = this.getPathNodeAtZ(z);
-    const distFromCenter = Math.abs(x - road.x);
+    const proj = this.trackData.projectXZ(x, z);
+    const distFromCenter = Math.abs(proj.lateralOffset);
     if (distFromCenter < 5.6) {
-      return road.y + 0.04;
+      return proj.point.y + 0.04;
     }
-    return road.y - 0.16 + (distFromCenter - 5.6) * 0.2;
+    return proj.point.y - 0.22 + (distFromCenter - 5.6) * 0.18;
   }
 
   /** Finish Race & Trigger Victory */

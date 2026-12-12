@@ -117,7 +117,7 @@ export async function downloadGodotProjectZip(): Promise<void> {
   const encoder = new TextEncoder();
   const fetched = await Promise.all(
     GODOT_PROJECT_FILES.map(async (relPath) => {
-      const res = await fetch(`/godot_project/${relPath}`);
+      const res = await fetch(`./godot_project/${relPath}`);
       if (!res.ok) {
         throw new Error(`No se pudo descargar ${relPath}`);
       }
@@ -136,3 +136,21 @@ export async function downloadGodotProjectZip(): Promise<void> {
   document.body.removeChild(link);
   setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
+
+export async function downloadGitHubIndexHtml(): Promise<void> {
+  const res = await fetch('./github/index.html');
+  if (!res.ok) {
+    throw new Error('No se pudo descargar el index.html para GitHub');
+  }
+  const html = await res.text();
+  const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'index.html';
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+

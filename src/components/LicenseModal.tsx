@@ -445,7 +445,7 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
         {showReferenceImg && (
           <div className="bg-slate-950 border border-amber-500/40 rounded-2xl p-3 flex flex-col sm:flex-row items-center gap-4">
             <img
-              src="/assets/aistudio/image_cd792839.png"
+              src="./assets/aistudio/image_cd792839.png"
               alt="Ejemplo original de licencia"
               className="w-60 sm:w-64 rounded-xl border border-slate-700 shadow-lg shrink-0"
             />

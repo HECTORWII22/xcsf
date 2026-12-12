@@ -373,7 +373,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
               title="Cambiar entre Volante táctil y Botones"
             >
               <img
-                src="/assets/aistudio/image_1dcc43ea.png"
+                src="./assets/aistudio/image_1dcc43ea.png"
                 alt="Volante"
                 className="w-4 h-4 rounded-full object-contain bg-white"
               />
@@ -434,7 +434,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
                     }`}
                   >
                     <img
-                      src="/assets/aistudio/image_1dcc43ea.png"
+                      src="./assets/aistudio/image_1dcc43ea.png"
                       alt="Mando Volante"
                       draggable={false}
                       className="w-full h-full object-contain rounded-full select-none pointer-events-none"

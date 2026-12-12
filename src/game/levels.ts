@@ -122,7 +122,7 @@ export const LEVELS: LevelConfig[] = [
     id: 'centro_comercial_gp',
     name: 'Plaza Comercial Tropical GP',
     terrainType: 'mall',
-    minimapUrl: '/assets/aistudio/image_9f6552cc.png',
+    minimapUrl: './assets/aistudio/image_9f6552cc.png',
     description: 'Circuito de centro comercial con escaleras mecánicas turbo, fuente central, curvas en S y plazas dobles.',
     distanceMeters: 950,
     timeLimitSec: 185,

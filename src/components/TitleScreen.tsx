@@ -6,6 +6,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { DriverLicense, DriverPlugin, EngineCC, GameMode, LevelConfig, TruckConfig } from '../game/types';
 import {
   CUP_EMBLEMS,
@@ -17,7 +18,7 @@ import {
 } from '../game/licenses';
 import { buildComposite3DKart, getRiiModelById } from '../game/RiiStudioLoader';
 import { prewarmRosterTPLs } from '../game/tplSystem';
-import { downloadGodotProjectZip } from '../game/godotExporter';
+import { downloadGodotProjectZip, downloadGitHubIndexHtml } from '../game/godotExporter';
 import { TPLPortrait } from './TPLPortrait';
 import { FriendRosterView } from './FriendRosterView';
 import { TrackMinimap } from './TrackMinimap';
@@ -58,12 +59,14 @@ interface TitleScreenProps {
   selectedCC: EngineCC;
   selectedGameMode: GameMode;
   rtxEnabled: boolean;
+  targetFps: number;
   onSelectLevel: (level: LevelConfig) => void;
   onSelectTruck: (truck: TruckConfig) => void;
   onSelectDriver: (driver: DriverPlugin) => void;
   onSelectCC: (cc: EngineCC) => void;
   onSelectGameMode: (mode: GameMode) => void;
   onToggleRTX: () => void;
+  onChangeTargetFps: (fps: number) => void;
   onStartGame: () => void;
   onOpenUSBModal: () => void;
   onOpenPluginModal: () => void;
@@ -85,12 +88,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   selectedCC,
   selectedGameMode,
   rtxEnabled,
+  targetFps,
   onSelectLevel,
   onSelectTruck,
   onSelectDriver,
   onSelectCC,
   onSelectGameMode,
   onToggleRTX,
+  onChangeTargetFps,
   onStartGame,
   onOpenUSBModal,
   onOpenPluginModal,
@@ -144,28 +149,42 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     renderer.setSize(width, height);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = rtxEnabled ? 1.18 : 1.05;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
-    const hemi = new THREE.HemisphereLight(0xe0f2fe, 0x1e293b, 0.95);
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envTex = pmrem.fromScene(new RoomEnvironment(), 0.03).texture;
+    pmrem.dispose();
+    scene.environment = rtxEnabled ? envTex : null;
+
+    const hemi = new THREE.HemisphereLight(0xe0f2fe, 0x1e293b, rtxEnabled ? 1.1 : 0.9);
     scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.85);
+    const keyLight = new THREE.DirectionalLight(0xfff7ed, rtxEnabled ? 2.4 : 1.7);
     keyLight.position.set(4, 7, 5);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(1024, 1024);
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0xfacc15, 0.85);
+    const rimLight = new THREE.DirectionalLight(0x38bdf8, rtxEnabled ? 1.45 : 0.7);
     rimLight.position.set(-4, 3, -4);
     scene.add(rimLight);
 
     const discGeo = new THREE.CylinderGeometry(1.75, 1.95, 0.14, 36);
-    const discMat = new THREE.MeshStandardMaterial({
-      color: 0x1e293b,
-      roughness: 0.35,
-      metalness: 0.55,
+    const discMat = new THREE.MeshPhysicalMaterial({
+      color: 0x111827,
+      roughness: 0.2,
+      metalness: 0.7,
+      clearcoat: rtxEnabled ? 0.9 : 0.1,
+      envMapIntensity: rtxEnabled ? 1.8 : 0.6,
     });
     const disc = new THREE.Mesh(discGeo, discMat);
     disc.position.y = -0.07;
+    disc.receiveShadow = true;
     scene.add(disc);
 
     const ringGeo = new THREE.RingGeometry(1.62, 1.72, 36);
@@ -183,7 +202,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
     setIsLoading3D(true);
     const kartMesh = buildComposite3DKart(baseModelInfo, {
-      useHubertShader: true,
+      useHubertShader: !rtxEnabled,
       tintColor: selectedDriver.primaryColor || baseModelInfo.primaryColor,
       onModelReady: () => {
         if (!cancelled) setIsLoading3D(false);
@@ -203,10 +222,15 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     window.addEventListener('resize', handleResize);
 
     let lastTime = performance.now();
+    let lastRender = 0;
     const animate = (now: number) => {
       if (cancelled) return;
       rafId = requestAnimationFrame(animate);
-      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      if (targetFps < 120 && lastRender > 0 && now - lastRender < 1000 / targetFps - 1.5) {
+        return;
+      }
+      lastRender = now;
+      const dt = Math.min(1.0, (now - lastTime) / 1000);
       lastTime = now;
       kartHolder.rotation.y += dt * 0.65;
       renderer.render(scene, camera);
@@ -217,6 +241,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       cancelled = true;
       cancelAnimationFrame(rafId);
       window.removeEventListener('resize', handleResize);
+      envTex.dispose();
       scene.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh) {
           (obj as THREE.Mesh).geometry.dispose();
@@ -224,7 +249,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       });
       renderer.dispose();
     };
-  }, [menuView, activeCharId, selectedDriver.primaryColor, baseModelInfo.id, baseModelInfo.primaryColor]);
+  }, [menuView, activeCharId, selectedDriver.primaryColor, baseModelInfo.id, baseModelInfo.primaryColor, rtxEnabled, targetFps]);
 
   const headerTitle =
     menuView === 'HUB'
@@ -331,8 +356,39 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           </div>
         </div>
 
-        {/* Right Utility Cluster: RTX Toggle + Random Driver + License Settings Pill */}
+        {/* Right Utility Cluster: RTX Toggle + FPS 1..120 + Random Driver + License Settings Pill */}
         <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-900 border border-slate-700 text-white shadow">
+            <span className="text-[10px] font-black text-cyan-300 tabular-nums whitespace-nowrap">
+              {targetFps} FPS
+            </span>
+            <input
+              type="range"
+              min={1}
+              max={120}
+              value={targetFps}
+              onChange={(e) => onChangeTargetFps(Number(e.target.value))}
+              className="w-16 sm:w-20 accent-cyan-400 cursor-pointer"
+              title="Ajustar FPS (1 FPS hasta 120 FPS)"
+            />
+            {[120, 60, 30, 1].map((fpsVal) => (
+              <button
+                key={fpsVal}
+                onClick={() => {
+                  sound.playClick();
+                  onChangeTargetFps(fpsVal);
+                }}
+                className={`px-1.5 py-0.5 rounded text-[10px] font-black transition-colors ${
+                  targetFps === fpsVal
+                    ? 'bg-cyan-400 text-slate-950'
+                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                }`}
+              >
+                {fpsVal}
+              </button>
+            ))}
+          </div>
+
           <button
             onClick={() => {
               sound.playClick();
@@ -343,7 +399,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 ? 'bg-gradient-to-b from-lime-400 to-emerald-600 border-emerald-200 text-slate-950'
                 : 'bg-slate-200 hover:bg-slate-300 border-slate-400 text-slate-700'
             }`}
-            title="Reflejos PBR, Bloom HDR y Luces Dinámicas"
+            title="RTX Realista PBR, Reflejos, Bloom HDR y Sombras"
           >
             <Sparkles className="w-3.5 h-3.5" />
             <span>RTX {rtxEnabled ? 'ON' : 'OFF'}</span>
@@ -1136,6 +1192,18 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           >
             <Download className="w-3.5 h-3.5" />
             <span>Godot 4 (PC/Cel .ZIP)</span>
+          </button>
+
+          <button
+            onClick={() => {
+              sound.playVictory();
+              void downloadGitHubIndexHtml();
+            }}
+            className="inline-flex px-3 py-1.5 rounded-full bg-gradient-to-b from-emerald-500 to-teal-700 hover:brightness-110 border border-white text-[11px] font-black text-white items-center gap-1.5 shadow"
+            title="Descargar index.html autocontenido listo para subir y jugar en GitHub Pages"
+          >
+            <Globe2 className="w-3.5 h-3.5" />
+            <span>GitHub index.html</span>
           </button>
         </div>
 

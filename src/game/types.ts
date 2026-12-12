@@ -118,6 +118,7 @@ export interface RaceStandingEntry {
   name: string;
   position: number;
   progressPct: number;
+  lapProgressPct?: number;
   isPlayer: boolean;
   color: string;
 }

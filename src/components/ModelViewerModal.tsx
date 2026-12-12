@@ -34,7 +34,7 @@ export const ModelViewerModal: React.FC<ModelViewerModalProps> = ({
   const [selectedModel, setSelectedModel] = useState<RiiStudioModelInfo>(
     MKWII_ROSTER.find((m) => m.id === activeModelId) || MKWII_ROSTER[0]
   );
-  const [hubertShaderActive, setHubertShaderActive] = useState<boolean>(true);
+  const [hubertShaderActive, setHubertShaderActive] = useState<boolean>(false);
   const [viewMode, setViewMode] = useState<'KART' | 'CHARACTER'>('KART');
   const [customGlbUrl, setCustomGlbUrl] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'3D_PREVIEW' | 'TPL_EDITOR' | 'FILES_INSPECTOR'>('3D_PREVIEW');
@@ -367,7 +367,7 @@ export const ModelViewerModal: React.FC<ModelViewerModalProps> = ({
                         : 'bg-slate-800 border-slate-700 text-slate-400'
                     }`}
                   >
-                    {hubertShaderActive ? 'Shader Hubert Cel' : 'Standard PBR'}
+                    {hubertShaderActive ? 'Shader Hubert Cel' : 'RTX PBR Realista'}
                   </button>
                 </div>
 

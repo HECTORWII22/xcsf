@@ -1,8 +1,8 @@
 extends Node3D
 class_name TrackSystem
 
-## REJH_KART - Sistema de Circuitos con Hitbox de Suelo 3D Sólida (StaticBody3D),
-## Rampas con Colisión, Guardarraíles y Checkpoints Area3D
+## REJH_KART - Sistema de Circuitos Cerrados (3 Vueltas: Donde Inicia, Termina)
+## Con Hitbox de Suelo 3D Sólida (StaticBody3D), Rampas, Guardarraíles y Checkpoints Area3D
 
 signal checkpoint_crossed(index: int)
 signal boost_pad_entered()
@@ -10,13 +10,44 @@ signal item_box_touched(box: Area3D, is_trap: bool)
 signal finish_crossed()
 
 var level_id: String = "mountain_pass"
-var track_length: float = 650.0
+var loop_length: float = 480.0
 var is_mirror: bool = false
-var path_nodes: PackedVector3Array = PackedVector3Array()
+var path_nodes: Array[Dictionary] = []
+var checkpoint_mats: Array[StandardMaterial3D] = []
+var checkpoint_passed_flags: Array[bool] = [false, false, false]
 var checkpoint_count: int = 3
 
-const TRACK_START_Z := -70.0
 const ROAD_HALF_WIDTH := 5.6
+const SAMPLE_COUNT := 200
+
+const RAW_LOOPS := {
+	"mountain_pass": [
+		Vector3(0, 0, -28), Vector3(0, 0, 0), Vector3(0, 0.4, 46),
+		Vector3(28, 4.5, 84), Vector3(72, 7.0, 74), Vector3(86, 3.2, 28),
+		Vector3(60, 1.2, -6), Vector3(76, 4.5, -48), Vector3(45, 2.0, -80), Vector3(8, 0.4, -52)
+	],
+	"muddy_river": [
+		Vector3(0, 0, -26), Vector3(0, 0, 0), Vector3(0, 0, 48),
+		Vector3(-25, 1.5, 86), Vector3(-68, 2.6, 74), Vector3(-86, 1.2, 26),
+		Vector3(-58, -0.4, -10), Vector3(-74, 2.0, -56), Vector3(-36, 1.4, -84), Vector3(-6, 0, -50)
+	],
+	"desert_canyon": [
+		Vector3(0, 0, -40), Vector3(0, 0, 0), Vector3(0, 0, 58),
+		Vector3(22, 2.5, 98), Vector3(68, 5.0, 95), Vector3(96, 3.5, 44),
+		Vector3(88, 1.0, -16), Vector3(64, 3.0, -68), Vector3(22, 1.5, -84)
+	],
+	"city_port": [
+		Vector3(0, 0, -28), Vector3(0, 0, 0), Vector3(0, 0, 60),
+		Vector3(34, 0, 94), Vector3(36, 2.0, 56), Vector3(78, 3.5, 60),
+		Vector3(100, 1.5, 10), Vector3(76, 0, -46), Vector3(38, 1.0, -36),
+		Vector3(32, 0, -76), Vector3(2, 0, -54)
+	],
+	"centro_comercial_gp": [
+		Vector3(0, 0, -24), Vector3(0, 0, 0), Vector3(0, 0, 52),
+		Vector3(26, 4.5, 88), Vector3(70, 7.2, 74), Vector3(88, 4.0, 24),
+		Vector3(60, 1.5, -18), Vector3(78, 2.5, -60), Vector3(36, 0.6, -80), Vector3(4, 0, -46)
+	],
+}
 
 func build_circuit(p_level_id: String, p_mirror: bool = false) -> void:
 	for child in get_children():
@@ -24,19 +55,22 @@ func build_circuit(p_level_id: String, p_mirror: bool = false) -> void:
 
 	level_id = p_level_id
 	is_mirror = p_mirror
+	checkpoint_mats.clear()
+	checkpoint_passed_flags = [false, false, false]
+
 	match level_id:
 		"muddy_river":
-			track_length = 750.0
+			loop_length = 520.0
 		"desert_canyon":
-			track_length = 900.0
+			loop_length = 580.0
 		"city_port":
-			track_length = 1100.0
+			loop_length = 640.0
 		"centro_comercial_gp":
-			track_length = 950.0
+			loop_length = 560.0
 		_:
-			track_length = 600.0
+			loop_length = 480.0
 
-	_generate_spline_nodes()
+	_generate_closed_loop_nodes()
 	_build_solid_road_hitbox()
 	_build_guardrails()
 	_build_jump_ramps()
@@ -44,83 +78,117 @@ func build_circuit(p_level_id: String, p_mirror: bool = false) -> void:
 	_build_checkpoints_and_finish()
 	_build_item_boxes()
 
-func _generate_spline_nodes() -> void:
+func _catmull_rom(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, t: float) -> Vector3:
+	var t2 := t * t
+	var t3 := t2 * t
+	return 0.5 * (
+		(2.0 * p1) +
+		(-p0 + p2) * t +
+		(2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 +
+		(-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3
+	)
+
+func _generate_closed_loop_nodes() -> void:
 	path_nodes.clear()
-	var total_end := track_length + 80.0
-	var segments := 130
-	var anchor := _sample_curve(0.0)
+	var raw_arr: Array = RAW_LOOPS.get(level_id, RAW_LOOPS["mountain_pass"])
+	var ctrl: Array[Vector3] = []
+	for v in raw_arr:
+		ctrl.append(Vector3(-v.x if is_mirror else v.x, v.y, v.z))
 
-	for i in range(segments + 1):
-		var z := lerpf(TRACK_START_Z, total_end, float(i) / float(segments))
-		if z <= 0.0:
-			path_nodes.append(Vector3(anchor.x, anchor.y, z))
-		else:
-			var progress := clampf(z / total_end, 0.0, 1.0)
-			var pt := _sample_curve(progress)
-			path_nodes.append(Vector3(pt.x, pt.y, z))
+	var ctrl_count := ctrl.size()
+	var dense: Array[Vector3] = []
+	var dense_steps := 400
+	var raw_perim := 0.0
 
-func _sample_curve(progress: float) -> Vector2:
-	var i_float := progress * 100.0
-	var x := sin(i_float * 0.15) * 8.0 + cos(i_float * 0.08) * 5.0
-	var y := 0.0
+	for i in range(dense_steps):
+		var u := (float(i) / float(dense_steps)) * float(ctrl_count)
+		var seg := int(floor(u)) % ctrl_count
+		var local_t := u - floor(u)
+		var p0 := ctrl[(seg - 1 + ctrl_count) % ctrl_count]
+		var p1 := ctrl[seg]
+		var p2 := ctrl[(seg + 1) % ctrl_count]
+		var p3 := ctrl[(seg + 2) % ctrl_count]
+		dense.append(_catmull_rom(p0, p1, p2, p3, local_t))
 
-	if level_id == "centro_comercial_gp":
-		if progress < 0.22:
-			x = sin(progress * PI * 2.0) * 3.5
-			y = 0.0
-		elif progress < 0.5:
-			var p := (progress - 0.22) / 0.28
-			x = sin(p * PI * 1.5) * 12.0
-			y = sin(p * PI) * 7.5
-		elif progress < 0.8:
-			var p := (progress - 0.5) / 0.3
-			x = -sin(p * PI * 2.0) * 14.0
-			y = cos(p * PI) * 2.5 + 2.5
-		else:
-			var p := (progress - 0.8) / 0.2
-			x = sin(p * PI) * 7.0 * (1.0 - p)
-			y = 0.0
-	elif level_id == "mountain_pass":
-		y = sin(i_float * 0.12) * 6.0 + sin(i_float * 0.3) * 2.0
-	elif level_id == "muddy_river":
-		y = sin(i_float * 0.2) * 2.5
-	elif level_id == "desert_canyon":
-		y = cos(i_float * 0.1) * 4.0
+	# Buscar el punto más cercano al origen (recta de salida/meta) y medir perímetro
+	var start_idx := 0
+	var best_d := 1e9
+	for i in range(dense_steps):
+		var a := dense[i]
+		var b := dense[(i + 1) % dense_steps]
+		raw_perim += a.distance_to(b)
+		var d := a.x * a.x + a.z * a.z
+		if d < best_d:
+			best_d = d
+			start_idx = i
 
-	if is_mirror:
-		x = -x
-	return Vector2(x, y)
+	var scale_xz := loop_length / maxf(1.0, raw_perim)
+	var origin := dense[start_idx]
 
-func get_road_node_at_z(z: float) -> Dictionary:
+	var spaced: Array[Vector3] = []
+	for i in range(SAMPLE_COUNT):
+		var idx := (start_idx + int(round(float(i) * float(dense_steps) / float(SAMPLE_COUNT)))) % dense_steps
+		var pt := dense[idx]
+		spaced.append(Vector3((pt.x - origin.x) * scale_xz, pt.y - origin.y, (pt.z - origin.z) * scale_xz))
+
+	var cum_s := 0.0
+	for i in range(SAMPLE_COUNT):
+		var curr := spaced[i]
+		var prev := spaced[(i - 1 + SAMPLE_COUNT) % SAMPLE_COUNT]
+		var nxt := spaced[(i + 1) % SAMPLE_COUNT]
+		var tangent := (nxt - prev).normalized()
+		var horiz := Vector2(tangent.x, tangent.z).normalized()
+		var right := Vector3(horiz.y, 0.0, -horiz.x)
+		var yaw := atan2(tangent.x, tangent.z)
+		path_nodes.append({
+			"pos": curr,
+			"right": right,
+			"yaw": yaw,
+			"s": cum_s,
+		})
+		cum_s += curr.distance_to(nxt)
+
+	loop_length = maxf(1.0, cum_s)
+
+func get_road_node_at_s(raw_s: float) -> Dictionary:
 	if path_nodes.is_empty():
-		return {"pos": Vector3(0, 0, z), "yaw": 0.0}
-	var total_end := track_length + 80.0
-	var t := clampf((z - TRACK_START_Z) / maxf(1.0, total_end - TRACK_START_Z), 0.0, 1.0)
-	var exact := t * float(path_nodes.size() - 1)
-	var i0 := int(floor(exact))
-	var i1 := mini(path_nodes.size() - 1, i0 + 1)
-	var frac := exact - float(i0)
-	var p0 := path_nodes[i0]
-	var p1 := path_nodes[i1]
-	var pos := p0.lerp(p1, frac)
-	var dir := p1 - p0
-	var yaw := atan2(dir.x, maxf(0.1, dir.z))
-	return {"pos": pos, "yaw": yaw}
+		return {"pos": Vector3.ZERO, "right": Vector3.RIGHT, "yaw": 0.0, "s": 0.0}
+	var s := fposmod(raw_s, loop_length)
+	var exact := (s / loop_length) * float(SAMPLE_COUNT)
+	var i0 := int(floor(exact)) % SAMPLE_COUNT
+	var i1 := (i0 + 1) % SAMPLE_COUNT
+	var frac := exact - floor(exact)
+	var a := path_nodes[i0]
+	var b := path_nodes[i1]
+	var pos: Vector3 = a["pos"].lerp(b["pos"], frac)
+	var right: Vector3 = (a["right"].lerp(b["right"], frac)).normalized()
+	var yaw := lerp_angle(a["yaw"], b["yaw"], frac)
+	return {"pos": pos, "right": right, "yaw": yaw, "s": s}
+
+func reset_checkpoints() -> void:
+	for i in range(checkpoint_mats.size()):
+		checkpoint_passed_flags[i] = false
+		var mat := checkpoint_mats[i]
+		mat.albedo_color = Color(0.22, 0.74, 0.98)
+		mat.emission = Color(0.1, 0.6, 0.95)
 
 func _build_solid_road_hitbox() -> void:
-	# Genera la malla 3D del asfalto + faldones laterales y crea colisión Trimesh StaticBody3D real
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 
-	for i in range(path_nodes.size() - 1):
+	for i in range(SAMPLE_COUNT):
 		var a := path_nodes[i]
-		var b := path_nodes[i + 1]
-		var va0 := Vector3(a.x - ROAD_HALF_WIDTH, a.y, a.z)
-		var va1 := Vector3(a.x + ROAD_HALF_WIDTH, a.y, a.z)
-		var vb0 := Vector3(b.x - ROAD_HALF_WIDTH, b.y, b.z)
-		var vb1 := Vector3(b.x + ROAD_HALF_WIDTH, b.y, b.z)
+		var b := path_nodes[(i + 1) % SAMPLE_COUNT]
+		var pa: Vector3 = a["pos"]
+		var ra: Vector3 = a["right"]
+		var pb: Vector3 = b["pos"]
+		var rb: Vector3 = b["right"]
 
-		# Superficie drivable
+		var va0 := pa - ra * ROAD_HALF_WIDTH
+		var va1 := pa + ra * ROAD_HALF_WIDTH
+		var vb0 := pb - rb * ROAD_HALF_WIDTH
+		var vb1 := pb + rb * ROAD_HALF_WIDTH
+
 		st.set_uv(Vector2(0, float(i)))
 		st.add_vertex(va0)
 		st.set_uv(Vector2(1, float(i)))
@@ -153,6 +221,7 @@ func _build_solid_road_hitbox() -> void:
 		road_mat.albedo_color = Color(0.16, 0.2, 0.26)
 		road_mat.roughness = 0.35
 
+	road_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	road_mat.metallic = 0.1
 	road_mat.clearcoat_enabled = true
 	road_mat.clearcoat = 0.75
@@ -160,7 +229,7 @@ func _build_solid_road_hitbox() -> void:
 	road_mesh_inst.material_override = road_mat
 	add_child(road_mesh_inst)
 
-	# HITBOX FÍSICA REAL DE SUELO (Trimesh StaticBody3D)
+	# HITBOX FÍSICA REAL DE SUELO CERRADO (Trimesh StaticBody3D)
 	road_mesh_inst.create_trimesh_collision()
 
 func _build_guardrails() -> void:
@@ -170,22 +239,32 @@ func _build_guardrails() -> void:
 	rail_mat.metallic = 0.55
 	rail_mat.roughness = 0.25
 
-	for i in range(0, path_nodes.size() - 1, 2):
+	var step := 2
+	var seg_len := (loop_length / float(SAMPLE_COUNT)) * float(step) + 0.6
+
+	for i in range(0, SAMPLE_COUNT, step):
 		var curr := path_nodes[i]
+		var pos: Vector3 = curr["pos"]
+		var right: Vector3 = curr["right"]
+		var yaw: float = curr["yaw"]
+
 		for side in [-1.0, 1.0]:
+			var rail_pos := pos + right * (side * (ROAD_HALF_WIDTH + 0.35))
 			var box_shape := BoxShape3D.new()
-			box_shape.size = Vector3(0.4, 1.4, 6.2)
+			box_shape.size = Vector3(0.4, 1.4, seg_len)
 			var col := CollisionShape3D.new()
 			col.shape = box_shape
-			col.position = Vector3(curr.x + side * (ROAD_HALF_WIDTH + 0.35), curr.y + 0.65, curr.z)
+			col.position = rail_pos + Vector3(0, 0.65, 0)
+			col.rotation.y = yaw
 			rail_body.add_child(col)
 
 			var mesh_inst := MeshInstance3D.new()
 			var bm := BoxMesh.new()
-			bm.size = Vector3(0.35, 0.85, 6.2)
+			bm.size = Vector3(0.32, 0.85, seg_len)
 			mesh_inst.mesh = bm
 			mesh_inst.material_override = rail_mat
-			mesh_inst.position = Vector3(curr.x + side * (ROAD_HALF_WIDTH + 0.35), curr.y + 0.42, curr.z)
+			mesh_inst.position = rail_pos + Vector3(0, 0.42, 0)
+			mesh_inst.rotation.y = yaw
 			add_child(mesh_inst)
 
 	add_child(rail_body)
@@ -197,14 +276,12 @@ func _build_jump_ramps() -> void:
 	ramp_mat.emission = Color(0.9, 0.45, 0.02)
 	ramp_mat.emission_energy_multiplier = 1.2
 
-	for z_dist in [165.0, 345.0, 535.0, 735.0]:
-		if z_dist > track_length - 45.0:
-			continue
-		var info := get_road_node_at_z(z_dist)
+	for frac in [0.18, 0.42, 0.66, 0.86]:
+		var info := get_road_node_at_s(loop_length * frac)
 		var pos: Vector3 = info["pos"]
 		var ramp_body := StaticBody3D.new()
-		ramp_body.position = Vector3(pos.x, pos.y + 0.55, z_dist)
-		ramp_body.rotation = Vector3(-0.22, info["yaw"] * 0.7, 0.0)
+		ramp_body.position = pos + Vector3(0, 0.55, 0)
+		ramp_body.rotation = Vector3(-0.22, info["yaw"], 0.0)
 
 		var col := CollisionShape3D.new()
 		var shape := BoxShape3D.new()
@@ -227,13 +304,12 @@ func _build_boost_pads() -> void:
 	pad_mat.emission = Color(0.05, 0.85, 1.0)
 	pad_mat.emission_energy_multiplier = 2.4
 
-	for z_dist in [80.0, 180.0, 280.0, 380.0, 500.0, 620.0, 740.0, 860.0]:
-		if z_dist > track_length - 35.0:
-			continue
-		var info := get_road_node_at_z(z_dist)
+	for frac in [0.09, 0.21, 0.34, 0.48, 0.60, 0.72, 0.83, 0.93]:
+		var info := get_road_node_at_s(loop_length * frac)
 		var pos: Vector3 = info["pos"]
 		var area := Area3D.new()
-		area.position = Vector3(pos.x, pos.y + 0.1, z_dist)
+		area.position = pos + Vector3(0, 0.1, 0)
+		area.rotation.y = info["yaw"]
 
 		var col := CollisionShape3D.new()
 		var shape := BoxShape3D.new()
@@ -257,16 +333,16 @@ func _build_boost_pads() -> void:
 func _build_checkpoints_and_finish() -> void:
 	var fractions := [0.25, 0.50, 0.75]
 	for idx in range(fractions.size()):
-		var z_dist := track_length * fractions[idx]
-		var info := get_road_node_at_z(z_dist)
+		var info := get_road_node_at_s(loop_length * fractions[idx])
 		var pos: Vector3 = info["pos"]
 
 		var gate := Area3D.new()
-		gate.position = Vector3(pos.x, pos.y + 2.5, z_dist)
+		gate.position = pos + Vector3(0, 2.5, 0)
+		gate.rotation.y = info["yaw"]
 
 		var col := CollisionShape3D.new()
 		var shape := BoxShape3D.new()
-		shape.size = Vector3(11.0, 5.0, 2.0)
+		shape.size = Vector3(11.4, 5.0, 3.0)
 		col.shape = shape
 		gate.add_child(col)
 
@@ -282,24 +358,28 @@ func _build_checkpoints_and_finish() -> void:
 		bar.material_override = mat
 		bar.position.y = 2.6
 		gate.add_child(bar)
+		checkpoint_mats.append(mat)
 
 		var cp_idx := idx
 		gate.body_entered.connect(func(body: Node3D):
-			if body.is_in_group("player_kart"):
+			if body.is_in_group("player_kart") and not checkpoint_passed_flags[cp_idx]:
+				checkpoint_passed_flags[cp_idx] = true
 				mat.albedo_color = Color(0.13, 0.85, 0.38)
 				mat.emission = Color(0.1, 0.9, 0.4)
 				checkpoint_crossed.emit(cp_idx)
 		)
 		add_child(gate)
 
-	# Meta Final
-	var fin_info := get_road_node_at_z(track_length)
-	var fin_pos: Vector3 = fin_info["pos"]
+	# Arco Único de Salida / Meta en s = 0 (Donde inicia, termina tras 3 vueltas)
+	var sf_info := get_road_node_at_s(0.0)
+	var sf_pos: Vector3 = sf_info["pos"]
 	var fin := Area3D.new()
-	fin.position = Vector3(fin_pos.x, fin_pos.y + 2.5, track_length)
+	fin.position = sf_pos + Vector3(0, 2.5, 0)
+	fin.rotation.y = sf_info["yaw"]
+
 	var f_col := CollisionShape3D.new()
 	var f_shape := BoxShape3D.new()
-	f_shape.size = Vector3(12.0, 6.0, 3.0)
+	f_shape.size = Vector3(12.2, 6.0, 3.0)
 	f_col.shape = f_shape
 	fin.add_child(f_col)
 
@@ -323,13 +403,14 @@ func _build_checkpoints_and_finish() -> void:
 	add_child(fin)
 
 func _build_item_boxes() -> void:
-	for z_dist in [60.0, 150.0, 250.0, 360.0, 480.0, 610.0, 740.0, 880.0]:
-		if z_dist > track_length - 30.0:
-			continue
-		var info := get_road_node_at_z(z_dist)
+	for row_idx in range(8):
+		var frac := 0.06 + float(row_idx) * 0.115
+		var info := get_road_node_at_s(loop_length * frac)
 		var pos: Vector3 = info["pos"]
+		var right: Vector3 = info["right"]
+
 		for lane in [-2.8, 0.0, 2.8]:
-			var box := ItemSystem.create_item_box_node(Vector3(pos.x + lane, pos.y, z_dist), false)
+			var box := ItemSystem.create_item_box_node(pos + right * lane, false)
 			box.body_entered.connect(func(body: Node3D):
 				if body.is_in_group("player_kart") and box.get_meta("active", true):
 					box.set_meta("active", false)
@@ -344,8 +425,9 @@ func _build_item_boxes() -> void:
 			add_child(box)
 
 		# Caja Trampa ¿ Roja
-		if int(z_dist) % 300 == 150:
-			var trap := ItemSystem.create_item_box_node(Vector3(pos.x + 1.4, pos.y, z_dist + 3.5), true)
+		if row_idx == 1 or row_idx == 4:
+			var ahead := get_road_node_at_s(loop_length * frac + 4.0)
+			var trap := ItemSystem.create_item_box_node(ahead["pos"] + ahead["right"] * 1.4, true)
 			trap.body_entered.connect(func(body: Node3D):
 				if body.is_in_group("player_kart") and trap.visible:
 					trap.visible = false

@@ -45,7 +45,7 @@ export const KART_ITEMS: Record<KartItemType, KartItem> = {
     type: 'fake_box',
     name: 'Caja de Colores ¿',
     icon: '🟥',
-    imageUrl: '/assets/aistudio/image_8efb3770.png',
+    imageUrl: './assets/aistudio/image_8efb3770.png',
     description: 'Caja trampa multicolor con ¿ invertido. Suéltala en la pista para hacer trompear a los rivales.',
   },
 };

@@ -37,9 +37,9 @@ export const MKWII_ROSTER: RiiStudioModelInfo[] = [
     name: 'Nova Apex (Original)',
     character: 'Nova Apex',
     vehicleName: 'Apex Cyber Kart 3D',
-    jsonPath: '/assets/mkwii_pack/modelos_json/mb_mii_m.json',
-    binPath: '/assets/mkwii_pack/modelos_json/mb_mii_m.bin',
-    textureFile: '/assets/mkwii_pack/texturas_png/mb_mii_m_hat_body_nrm.png',
+    jsonPath: './assets/mkwii_pack/modelos_json/mb_mii_m.json',
+    binPath: './assets/mkwii_pack/modelos_json/mb_mii_m.bin',
+    textureFile: './assets/mkwii_pack/texturas_png/mb_mii_m_hat_body_nrm.png',
     primaryColor: '#06b6d4',
     number: '00',
     weightClass: 'Medium',
@@ -50,9 +50,9 @@ export const MKWII_ROSTER: RiiStudioModelInfo[] = [
     name: 'Kuro Nitro',
     character: 'Kuro Nitro',
     vehicleName: 'Nitro Striker GP',
-    jsonPath: '/assets/mkwii_pack/modelos_json/ma_mii_m.json',
-    binPath: '/assets/mkwii_pack/modelos_json/ma_mii_m.bin',
-    textureFile: '/assets/mkwii_pack/texturas_png/ma_mii_m_hat_body_nrm.png',
+    jsonPath: './assets/mkwii_pack/modelos_json/ma_mii_m.json',
+    binPath: './assets/mkwii_pack/modelos_json/ma_mii_m.bin',
+    textureFile: './assets/mkwii_pack/texturas_png/ma_mii_m_hat_body_nrm.png',
     primaryColor: '#1e293b',
     number: '01',
     weightClass: 'Medium',
@@ -63,9 +63,9 @@ export const MKWII_ROSTER: RiiStudioModelInfo[] = [
     name: 'Estela Veloce',
     character: 'Estela Veloce',
     vehicleName: 'Veloce Mach GP',
-    jsonPath: '/assets/mkwii_pack/modelos_json/mb_mii_f.json',
-    binPath: '/assets/mkwii_pack/modelos_json/mb_mii_f.bin',
-    textureFile: '/assets/mkwii_pack/texturas_png/mb_mii_f_hat_body_nrm.png',
+    jsonPath: './assets/mkwii_pack/modelos_json/mb_mii_f.json',
+    binPath: './assets/mkwii_pack/modelos_json/mb_mii_f.bin',
+    textureFile: './assets/mkwii_pack/texturas_png/mb_mii_f_hat_body_nrm.png',
     primaryColor: '#ec4899',
     number: '07',
     weightClass: 'Medium',
@@ -76,9 +76,9 @@ export const MKWII_ROSTER: RiiStudioModelInfo[] = [
     name: 'Furia Carmesí',
     character: 'Furia Carmesí',
     vehicleName: 'Crimson Fury GP',
-    jsonPath: '/assets/mkwii_pack/modelos_json/ma_mii_f.json',
-    binPath: '/assets/mkwii_pack/modelos_json/ma_mii_f.bin',
-    textureFile: '/assets/mkwii_pack/texturas_png/ma_mii_f_hat_body_nrm.png',
+    jsonPath: './assets/mkwii_pack/modelos_json/ma_mii_f.json',
+    binPath: './assets/mkwii_pack/modelos_json/ma_mii_f.bin',
+    textureFile: './assets/mkwii_pack/texturas_png/ma_mii_f_hat_body_nrm.png',
     primaryColor: '#e11d48',
     number: '11',
     weightClass: 'Medium',
@@ -89,9 +89,9 @@ export const MKWII_ROSTER: RiiStudioModelInfo[] = [
     name: 'Titan Red',
     character: 'Titan Red',
     vehicleName: 'Titan Flame Heavy',
-    jsonPath: '/assets/mkwii_pack/modelos_json/lb_mii_m.json',
-    binPath: '/assets/mkwii_pack/modelos_json/lb_mii_m.bin',
-    textureFile: '/assets/mkwii_pack/texturas_png/lb_mii_m_hat_body_nrm.png',
+    jsonPath: './assets/mkwii_pack/modelos_json/lb_mii_m.json',
+    binPath: './assets/mkwii_pack/modelos_json/lb_mii_m.bin',
+    textureFile: './assets/mkwii_pack/texturas_png/lb_mii_m_hat_body_nrm.png',
     primaryColor: '#dc2626',
     number: '99',
     weightClass: 'Heavy',
@@ -102,9 +102,9 @@ export const MKWII_ROSTER: RiiStudioModelInfo[] = [
     name: 'Valquiria Gold',
     character: 'Valquiria Gold',
     vehicleName: 'Shooting Valkyrie',
-    jsonPath: '/assets/mkwii_pack/modelos_json/lb_mii_f.json',
-    binPath: '/assets/mkwii_pack/modelos_json/lb_mii_f.bin',
-    textureFile: '/assets/mkwii_pack/texturas_png/lb_mii_f_hat_body_nrm.png',
+    jsonPath: './assets/mkwii_pack/modelos_json/lb_mii_f.json',
+    binPath: './assets/mkwii_pack/modelos_json/lb_mii_f.bin',
+    textureFile: './assets/mkwii_pack/texturas_png/lb_mii_f_hat_body_nrm.png',
     primaryColor: '#eab308',
     number: '77',
     weightClass: 'Heavy',
@@ -115,9 +115,9 @@ export const MKWII_ROSTER: RiiStudioModelInfo[] = [
     name: 'Viper Verde',
     character: 'Viper Verde',
     vehicleName: 'Viper Beast GP',
-    jsonPath: '/assets/mkwii_pack/modelos_json/la_mii_m.json',
-    binPath: '/assets/mkwii_pack/modelos_json/la_mii_m.bin',
-    textureFile: '/assets/mkwii_pack/texturas_png/la_mii_m_hat_body_nrm.png',
+    jsonPath: './assets/mkwii_pack/modelos_json/la_mii_m.json',
+    binPath: './assets/mkwii_pack/modelos_json/la_mii_m.bin',
+    textureFile: './assets/mkwii_pack/texturas_png/la_mii_m_hat_body_nrm.png',
     primaryColor: '#16a34a',
     number: '18',
     weightClass: 'Heavy',
@@ -128,9 +128,9 @@ export const MKWII_ROSTER: RiiStudioModelInfo[] = [
     name: 'Sombra Violeta',
     character: 'Sombra Violeta',
     vehicleName: 'Shadow Phantom',
-    jsonPath: '/assets/mkwii_pack/modelos_json/la_mii_f.json',
-    binPath: '/assets/mkwii_pack/modelos_json/la_mii_f.bin',
-    textureFile: '/assets/mkwii_pack/texturas_png/la_mii_f_hat_body_nrm.png',
+    jsonPath: './assets/mkwii_pack/modelos_json/la_mii_f.json',
+    binPath: './assets/mkwii_pack/modelos_json/la_mii_f.bin',
+    textureFile: './assets/mkwii_pack/texturas_png/la_mii_f_hat_body_nrm.png',
     primaryColor: '#7c3aed',
     number: '88',
     weightClass: 'Heavy',
@@ -141,9 +141,9 @@ export const MKWII_ROSTER: RiiStudioModelInfo[] = [
     name: 'Aero Sonic',
     character: 'Aero Sonic',
     vehicleName: 'Aero Mini Turbo',
-    jsonPath: '/assets/mkwii_pack/modelos_json/sb_mii_m.json',
-    binPath: '/assets/mkwii_pack/modelos_json/sb_mii_m.bin',
-    textureFile: '/assets/mkwii_pack/texturas_png/sb_mii_m_hat_body_nrm.png',
+    jsonPath: './assets/mkwii_pack/modelos_json/sb_mii_m.json',
+    binPath: './assets/mkwii_pack/modelos_json/sb_mii_m.bin',
+    textureFile: './assets/mkwii_pack/texturas_png/sb_mii_m_hat_body_nrm.png',
     primaryColor: '#3b82f6',
     number: '04',
     weightClass: 'Light',
@@ -154,9 +154,9 @@ export const MKWII_ROSTER: RiiStudioModelInfo[] = [
     name: 'Cometa Rosa',
     character: 'Cometa Rosa',
     vehicleName: 'Comet Sprinter',
-    jsonPath: '/assets/mkwii_pack/modelos_json/sb_mii_f.json',
-    binPath: '/assets/mkwii_pack/modelos_json/sb_mii_f.bin',
-    textureFile: '/assets/mkwii_pack/texturas_png/sb_mii_f_hat_body_nrm.png',
+    jsonPath: './assets/mkwii_pack/modelos_json/sb_mii_f.json',
+    binPath: './assets/mkwii_pack/modelos_json/sb_mii_f.bin',
+    textureFile: './assets/mkwii_pack/texturas_png/sb_mii_f_hat_body_nrm.png',
     primaryColor: '#fb7185',
     number: '22',
     weightClass: 'Light',
@@ -167,9 +167,9 @@ export const MKWII_ROSTER: RiiStudioModelInfo[] = [
     name: 'Vortex Cyan',
     character: 'Vortex Cyan',
     vehicleName: 'Vortex Light GP',
-    jsonPath: '/assets/mkwii_pack/modelos_json/sa_mii_m.json',
-    binPath: '/assets/mkwii_pack/modelos_json/sa_mii_m.bin',
-    textureFile: '/assets/mkwii_pack/texturas_png/sa_mii_m_hat_body_nrm.png',
+    jsonPath: './assets/mkwii_pack/modelos_json/sa_mii_m.json',
+    binPath: './assets/mkwii_pack/modelos_json/sa_mii_m.bin',
+    textureFile: './assets/mkwii_pack/texturas_png/sa_mii_m_hat_body_nrm.png',
     primaryColor: '#0ea5e9',
     number: '21',
     weightClass: 'Light',
@@ -180,9 +180,9 @@ export const MKWII_ROSTER: RiiStudioModelInfo[] = [
     name: 'Chispas Neo',
     character: 'Chispas Neo',
     vehicleName: 'Neo Spark Light',
-    jsonPath: '/assets/mkwii_pack/modelos_json/sa_mii_f.json',
-    binPath: '/assets/mkwii_pack/modelos_json/sa_mii_f.bin',
-    textureFile: '/assets/mkwii_pack/texturas_png/sa_mii_f_hat_body_nrm.png',
+    jsonPath: './assets/mkwii_pack/modelos_json/sa_mii_f.json',
+    binPath: './assets/mkwii_pack/modelos_json/sa_mii_f.bin',
+    textureFile: './assets/mkwii_pack/texturas_png/sa_mii_f_hat_body_nrm.png',
     primaryColor: '#f59e0b',
     number: '14',
     weightClass: 'Light',
@@ -294,8 +294,8 @@ export function loadRawRiiStudioData(characterId: string): Promise<ParsedRiiAsse
   if (!rawAssetCache.has(safeId)) {
     const p = (async () => {
       const [jsonRes, binRes] = await Promise.all([
-        fetch(`/assets/mkwii_pack/modelos_json/${safeId}.json`),
-        fetch(`/assets/mkwii_pack/modelos_json/${safeId}.bin`),
+        fetch(`./assets/mkwii_pack/modelos_json/${safeId}.json`),
+        fetch(`./assets/mkwii_pack/modelos_json/${safeId}.bin`),
       ]);
       if (!jsonRes.ok || !binRes.ok) {
         throw new Error(`Failed to fetch RiiStudio assets for ${safeId}`);
@@ -451,7 +451,7 @@ export async function buildRiiStudioCharacterMesh(
   characterId: string,
   options: BuildCharacterOptions = {}
 ): Promise<THREE.Group> {
-  const { pose = 'stand', useHubertShader = true, targetHeight = 1.65, tintColor, isLado } = options;
+  const { pose = 'stand', useHubertShader = false, targetHeight = 1.65, tintColor, isLado } = options;
   const asset = await loadRawRiiStudioData(characterId);
   const { prefix, model, slices } = asset;
 
@@ -610,7 +610,7 @@ export async function buildRiiStudioCharacterMesh(
 
     const matDef = model.materials[dc.material];
     const texName = matDef?.samplers?.[0]?.mTexture;
-    const texUrl = texName ? `/assets/mkwii_pack/texturas_png/${prefix}_${texName}.png` : undefined;
+    const texUrl = texName ? `./assets/mkwii_pack/texturas_png/${prefix}_${texName}.png` : undefined;
     const tex = texUrl ? getMKWiiTexture(texUrl) : null;
 
     const isOverlay = Boolean(
@@ -620,12 +620,21 @@ export async function buildRiiStudioCharacterMesh(
     );
 
     const matColor = tintColor || '#ffffff';
+    const fabricBump = getSuitFabricBumpTexture();
     const material = useHubertShader
       ? createHubertMaterial(matColor, 0.45, 0.1, tex)
-      : new THREE.MeshStandardMaterial({
+      : new THREE.MeshPhysicalMaterial({
           color: matColor,
-          roughness: 0.48,
+          roughness: 0.42,
           metalness: 0.08,
+          clearcoat: 0.18,
+          clearcoatRoughness: 0.35,
+          sheen: 0.55,
+          sheenRoughness: 0.55,
+          sheenColor: new THREE.Color(0xe2e8f0),
+          bumpMap: fabricBump,
+          bumpScale: 0.015,
+          envMapIntensity: 1.45,
           map: tex,
         });
 
@@ -724,17 +733,44 @@ export function buildRacerHeadGroup(
     tintColor?: string;
   }
 ): THREE.Group {
-  const { headRadius, useHubertShader = true, isLado = false, tintColor } = options;
+  const { headRadius, useHubertShader = false, isLado = false, tintColor } = options;
   const headGroup = new THREE.Group();
   headGroup.name = `head_${modelInfo.id}`;
 
   const helmetColorHex = tintColor || modelInfo.primaryColor || '#06b6d4';
   const primaryMat = useHubertShader
     ? createHubertMaterial(helmetColorHex, 0.22, 0.45)
-    : new THREE.MeshStandardMaterial({ color: helmetColorHex, roughness: 0.25, metalness: 0.5 });
-  const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8, metalness: 0.5 });
-  const chromeMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.1, metalness: 0.95 });
-  const goldMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.15, metalness: 0.95 });
+    : new THREE.MeshPhysicalMaterial({
+        color: helmetColorHex,
+        roughness: 0.14,
+        metalness: 0.58,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.04,
+        ior: 1.54,
+        envMapIntensity: 2.0,
+      });
+  const darkMat = new THREE.MeshPhysicalMaterial({
+    color: 0x111827,
+    roughness: 0.55,
+    metalness: 0.45,
+    bumpMap: getCarbonBumpTexture(),
+    bumpScale: 0.02,
+    clearcoat: 0.35,
+  });
+  const chromeMat = new THREE.MeshPhysicalMaterial({
+    color: 0xf8fafc,
+    roughness: 0.06,
+    metalness: 0.98,
+    clearcoat: 1.0,
+    envMapIntensity: 2.1,
+  });
+  const goldMat = new THREE.MeshPhysicalMaterial({
+    color: 0xf59e0b,
+    roughness: 0.12,
+    metalness: 0.96,
+    clearcoat: 1.0,
+    envMapIntensity: 2.0,
+  });
 
   if (isLado) {
     // -------------------------------------------------------------
@@ -742,10 +778,23 @@ export function buildRacerHeadGroup(
     // -------------------------------------------------------------
     const furMat = useHubertShader
       ? createHubertMaterial('#d97706', 0.65, 0.1)
-      : new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.7 });
+      : new THREE.MeshPhysicalMaterial({
+          color: 0xd97706,
+          roughness: 0.72,
+          sheen: 0.75,
+          sheenRoughness: 0.5,
+          sheenColor: new THREE.Color(0xfef3c7),
+          bumpMap: getSuitFabricBumpTexture(),
+          bumpScale: 0.02,
+        });
     const muzzleMat = useHubertShader
       ? createHubertMaterial('#fde68a', 0.55, 0.1)
-      : new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.6 });
+      : new THREE.MeshPhysicalMaterial({
+          color: 0xfde68a,
+          roughness: 0.65,
+          sheen: 0.55,
+          sheenRoughness: 0.55,
+        });
     const noseMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.2, metalness: 0.8 });
     const leatherMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.5, metalness: 0.2 });
     const lensMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.1, metalness: 0.9, transparent: true, opacity: 0.85 });
@@ -911,12 +960,17 @@ export function buildRacerHeadGroup(
     visorMetalness = 0.9;
   }
 
-  const visorMat = new THREE.MeshStandardMaterial({
+  const visorMat = new THREE.MeshPhysicalMaterial({
     color: visorColor,
     emissive: visorEmissive,
     emissiveIntensity: visorEmissiveIntensity,
-    roughness: visorRoughness,
+    roughness: Math.min(0.08, visorRoughness),
     metalness: visorMetalness,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.03,
+    iridescence: 0.85,
+    iridescenceIOR: 1.35,
+    envMapIntensity: 2.2,
     transparent: true,
     opacity: 0.94,
   });
@@ -1010,6 +1064,83 @@ export function buildRacerHeadGroup(
   return headGroup;
 }
 
+let cachedCarbonBumpTex: THREE.CanvasTexture | null = null;
+let cachedTireTreadTex: THREE.CanvasTexture | null = null;
+let cachedSuitFabricTex: THREE.CanvasTexture | null = null;
+
+export function getCarbonBumpTexture(): THREE.CanvasTexture {
+  if (cachedCarbonBumpTex) return cachedCarbonBumpTex;
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#202020';
+    ctx.fillRect(0, 0, 64, 64);
+    for (let y = 0; y < 64; y += 8) {
+      for (let x = 0; x < 64; x += 8) {
+        ctx.fillStyle = (x + y) % 16 === 0 ? '#909090' : '#404040';
+        ctx.fillRect(x, y, 6, 4);
+        ctx.fillStyle = (x + y) % 16 === 0 ? '#404040' : '#909090';
+        ctx.fillRect(x + 2, y + 4, 6, 4);
+      }
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(8, 8);
+  cachedCarbonBumpTex = tex;
+  return tex;
+}
+
+export function getTireTreadBumpTexture(): THREE.CanvasTexture {
+  if (cachedTireTreadTex) return cachedTireTreadTex;
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#555555';
+    ctx.fillRect(0, 0, 128, 128);
+    ctx.fillStyle = '#c8c8c8';
+    for (let y = 0; y < 128; y += 16) {
+      ctx.fillRect(8, y + 2, 46, 8);
+      ctx.fillRect(74, y + 8, 46, 8);
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 4);
+  cachedTireTreadTex = tex;
+  return tex;
+}
+
+export function getSuitFabricBumpTexture(): THREE.CanvasTexture {
+  if (cachedSuitFabricTex) return cachedSuitFabricTex;
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#707070';
+    ctx.fillRect(0, 0, 64, 64);
+    ctx.fillStyle = '#a8a8a8';
+    for (let y = 0; y < 64; y += 4) {
+      for (let x = 0; x < 64; x += 4) {
+        if ((x + y) % 8 === 0) ctx.fillRect(x, y, 2, 2);
+      }
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(6, 6);
+  cachedSuitFabricTex = tex;
+  return tex;
+}
+
 /**
  * Creates Hubert Toon / Cel Shader Material with stepped shading and arcade rim lighting.
  */
@@ -1053,21 +1184,52 @@ export function createHubertMaterial(
 }
 
 /**
- * Build 3D Racing Go-Kart (facing +Z) with seated real RiiStudio JSON/BIN Driver & Hubert Shader.
+ * Build 3D Racing Go-Kart (facing +Z) with seated real RiiStudio JSON/BIN Driver & Realistic RTX PBR.
  */
 export function buildComposite3DKart(
   modelInfo: RiiStudioModelInfo,
   options: { useHubertShader?: boolean; tintColor?: string; onModelReady?: () => void } = {}
 ): THREE.Group {
-  const { useHubertShader = true, tintColor, onModelReady } = options;
+  const { useHubertShader = false, tintColor, onModelReady } = options;
   const group = new THREE.Group();
   const kartColor = tintColor || modelInfo.primaryColor;
+  const carbonBump = getCarbonBumpTexture();
+  const tireBump = getTireTreadBumpTexture();
+
   const primaryMat = useHubertShader
     ? createHubertMaterial(kartColor, 0.2, 0.5)
-    : new THREE.MeshStandardMaterial({ color: kartColor, roughness: 0.25, metalness: 0.5 });
-  const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8, metalness: 0.6 });
-  const chromeMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.1, metalness: 0.95 });
-  const goldMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.15, metalness: 0.95 });
+    : new THREE.MeshPhysicalMaterial({
+        color: kartColor,
+        roughness: 0.14,
+        metalness: 0.62,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.04,
+        ior: 1.52,
+        envMapIntensity: 2.0,
+      });
+  const darkMat = new THREE.MeshPhysicalMaterial({
+    color: 0x111827,
+    roughness: 0.48,
+    metalness: 0.45,
+    clearcoat: 0.45,
+    bumpMap: carbonBump,
+    bumpScale: 0.025,
+    envMapIntensity: 1.35,
+  });
+  const chromeMat = new THREE.MeshPhysicalMaterial({
+    color: 0xf8fafc,
+    roughness: 0.05,
+    metalness: 0.98,
+    clearcoat: 1.0,
+    envMapIntensity: 2.2,
+  });
+  const goldMat = new THREE.MeshPhysicalMaterial({
+    color: 0xf59e0b,
+    roughness: 0.1,
+    metalness: 0.96,
+    clearcoat: 1.0,
+    envMapIntensity: 2.1,
+  });
 
   // 1. Decal canvas
   const canvas = document.createElement('canvas');
@@ -1117,14 +1279,23 @@ export function buildComposite3DKart(
   decalTex.colorSpace = THREE.SRGBColorSpace;
   const decalMat = useHubertShader
     ? createHubertMaterial('#ffffff', 0.25, 0.3, decalTex)
-    : new THREE.MeshStandardMaterial({ map: decalTex, roughness: 0.3, metalness: 0.2 });
+    : new THREE.MeshPhysicalMaterial({
+        map: decalTex,
+        roughness: 0.16,
+        metalness: 0.22,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.05,
+        envMapIntensity: 1.85,
+      });
 
-  // 2. Tubular Subframe Chassis (facing +Z)
+  // 2. Carbon-Fiber Tubular Subframe Chassis (facing +Z)
   const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.14, 2.7), darkMat);
   chassis.position.set(0, 0.22, -0.15);
+  chassis.castShadow = true;
+  chassis.receiveShadow = true;
   group.add(chassis);
 
-  const leftBar = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.7), darkMat);
+  const leftBar = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.7), chromeMat);
   leftBar.rotation.x = Math.PI / 2;
   leftBar.position.set(-0.82, 0.25, -0.15);
   const rightBar = leftBar.clone();
@@ -1134,26 +1305,30 @@ export function buildComposite3DKart(
   // 3. Aerodynamic Front Nose Fairing (+Z)
   const noseWing = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.22, 0.7), primaryMat);
   noseWing.position.set(0, 0.32, 1.15);
+  noseWing.castShadow = true;
   const nosePlate = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.32, 0.85), decalMat);
   nosePlate.position.set(0, 0.42, 1.05);
   nosePlate.rotation.x = -0.24;
+  nosePlate.castShadow = true;
   group.add(noseWing, nosePlate);
 
-  // 4. Front Nassau Shield (+Z)
+  // 4. Front Nassau Shield & Clear Polycarbonate Visor Screen (+Z)
   const nassau = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.82, 0.07), decalMat);
   nassau.position.set(0, 0.88, 0.48);
   nassau.rotation.x = 0.34;
   group.add(nassau);
 
-  // 5. Side Pods
+  // 5. Side Pods with Carbon Lower Skirts
   const podGeo = new THREE.BoxGeometry(0.42, 0.35, 1.7);
   const leftPod = new THREE.Mesh(podGeo, decalMat);
   leftPod.position.set(-0.92, 0.35, -0.2);
+  leftPod.castShadow = true;
   const rightPod = new THREE.Mesh(podGeo, decalMat);
   rightPod.position.set(0.92, 0.35, -0.2);
+  rightPod.castShadow = true;
   group.add(leftPod, rightPod);
 
-  // 6. Bucket Racing Seat
+  // 6. Molded Carbon Bucket Racing Seat
   const seatBack = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.85, 0.14), darkMat);
   seatBack.position.set(0, 0.78, -0.62);
   seatBack.rotation.x = -0.2;
@@ -1197,14 +1372,23 @@ export function buildComposite3DKart(
       console.warn(`RiiStudio load fallback for ${modelInfo.id}:`, err);
     });
 
-  // 9. Wheels with Gold Rims & Black Slick Tires
-  const frontTireGeo = new THREE.CylinderGeometry(0.38, 0.38, 0.34, 18);
+  // 9. Wheels with Gold Rims, Ventilated Brake Discs & Treaded Slick Tires
+  const frontTireGeo = new THREE.CylinderGeometry(0.38, 0.38, 0.34, 22);
   frontTireGeo.rotateZ(Math.PI / 2);
-  const rearTireGeo = new THREE.CylinderGeometry(0.46, 0.46, 0.5, 18);
+  const rearTireGeo = new THREE.CylinderGeometry(0.46, 0.46, 0.5, 22);
   rearTireGeo.rotateZ(Math.PI / 2);
 
-  const tireMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.9 });
-  const hubGeo = new THREE.CylinderGeometry(0.2, 0.2, 0.36, 12);
+  const tireMat = new THREE.MeshPhysicalMaterial({
+    color: 0x0f172a,
+    roughness: 0.72,
+    metalness: 0.05,
+    bumpMap: tireBump,
+    bumpScale: 0.04,
+  });
+  const discGeo = new THREE.CylinderGeometry(0.26, 0.26, 0.08, 16);
+  discGeo.rotateZ(Math.PI / 2);
+  const caliperMat = new THREE.MeshPhysicalMaterial({ color: 0xdc2626, roughness: 0.25, metalness: 0.6, clearcoat: 0.8 });
+  const hubGeo = new THREE.CylinderGeometry(0.2, 0.2, 0.36, 14);
   hubGeo.rotateZ(Math.PI / 2);
 
   const wheelPositions = [
@@ -1217,21 +1401,37 @@ export function buildComposite3DKart(
   wheelPositions.forEach(({ pos, isRear }) => {
     const wGroup = new THREE.Group();
     const tire = new THREE.Mesh(isRear ? rearTireGeo : frontTireGeo, tireMat);
+    tire.castShadow = true;
     const rim = new THREE.Mesh(hubGeo, goldMat);
-    wGroup.add(tire, rim);
+    const brakeDisc = new THREE.Mesh(discGeo, chromeMat);
+    brakeDisc.position.x = pos[0] < 0 ? 0.12 : -0.12;
+    const caliper = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.14, 0.14), caliperMat);
+    caliper.position.set(pos[0] < 0 ? 0.12 : -0.12, 0.14, -0.1);
+    wGroup.add(tire, rim, brakeDisc, caliper);
     wGroup.position.set(pos[0], pos[1], pos[2]);
     group.add(wGroup);
   });
 
-  // 10. Rear Engine & Dual Chrome Muffler (-Z)
+  // 10. Rear Engine, Rear Diffuser Wing & Dual Titanium Chrome Muffler (-Z)
   const eng = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.48, 0.5), darkMat);
   eng.position.set(0, 0.5, -1.08);
-  const mufflerL = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.75, 12), chromeMat);
+  const rearWing = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.08, 0.42), primaryMat);
+  rearWing.position.set(0, 1.08, -1.38);
+  rearWing.rotation.x = 0.14;
+  const mufflerMat = new THREE.MeshPhysicalMaterial({
+    color: 0xf8fafc,
+    roughness: 0.06,
+    metalness: 0.98,
+    iridescence: 0.65,
+    clearcoat: 1.0,
+    envMapIntensity: 2.2,
+  });
+  const mufflerL = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.75, 14), mufflerMat);
   mufflerL.rotation.x = Math.PI / 2;
   mufflerL.position.set(-0.45, 0.68, -1.45);
   const mufflerR = mufflerL.clone();
   mufflerR.position.set(0.45, 0.68, -1.45);
-  group.add(eng, mufflerL, mufflerR);
+  group.add(eng, rearWing, mufflerL, mufflerR);
 
   return group;
 }

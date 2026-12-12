@@ -7,6 +7,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { CargoGame3D } from './game/CargoGame3D';
 import { DriverLicense, DriverPlugin, EngineCC, GameMode, GameState, LevelConfig, RaceProgress, RaceStandingEntry, TrophyRank, TruckConfig, VersionNumber } from './game/types';
 import { LEVELS, TRUCKS } from './game/levels';
+import { getTargetLapLength } from './game/trackPath';
 import { DEFAULT_PLUGINS, createRandomDriverPlugin, getStoredPlugins } from './game/plugins';
 import {
   getActiveLicenseId,
@@ -52,6 +53,8 @@ export default function App() {
   const [selectedCC, setSelectedCC] = useState<EngineCC>('150cc');
   const [selectedGameMode, setSelectedGameMode] = useState<GameMode>('grand_prix');
   const [rtxEnabled, setRtxEnabled] = useState<boolean>(true);
+  const [targetFps, setTargetFps] = useState<number>(120);
+  const [currentFps, setCurrentFps] = useState<number>(120);
 
   const [selectedLevel, setSelectedLevel] = useState<LevelConfig>(LEVELS[0]);
   const [selectedTruck, setSelectedTruck] = useState<TruckConfig>(TRUCKS[0]);
@@ -64,7 +67,7 @@ export default function App() {
   // Live Gameplay Telemetry
   const [speedKmh, setSpeedKmh] = useState<number>(0);
   const [currentDist, setCurrentDist] = useState<number>(0);
-  const [totalDist, setTotalDist] = useState<number>(LEVELS[0].distanceMeters);
+  const [totalDist, setTotalDist] = useState<number>(getTargetLapLength(LEVELS[0]) * 3);
   const [currentWeather, setCurrentWeather] = useState(WEATHER_PRESETS.sunny);
   const [raceProgress, setRaceProgress] = useState<RaceProgress | undefined>(undefined);
 
@@ -95,7 +98,7 @@ export default function App() {
 
       setSpeedKmh(0);
       setCurrentDist(0);
-      setTotalDist(selectedLevel.distanceMeters);
+      setTotalDist(getTargetLapLength(selectedLevel) * 3);
 
       // Create new Three.js Racing Engine
       const engine = new CargoGame3D(
@@ -111,6 +114,7 @@ export default function App() {
           onSpeedChange: (speed) => setSpeedKmh(speed),
           onWeatherChange: (w) => setCurrentWeather(w),
           onRaceProgressChange: (prog) => setRaceProgress(prog),
+          onFpsChange: (fps) => setCurrentFps(fps),
           onLevelComplete: (stats) => {
             if (selectedGameMode === 'time_trial') {
               const record = saveTimeTrialRecord(selectedLevel.id, selectedCC, stats.timeSec);
@@ -151,7 +155,8 @@ export default function App() {
         undefined,
         selectedCC,
         selectedGameMode,
-        rtxEnabled
+        rtxEnabled,
+        targetFps
       );
 
       gameEngineRef.current = engine;
@@ -239,6 +244,12 @@ export default function App() {
     });
   };
 
+  const handleChangeTargetFps = (fps: number) => {
+    const clamped = Math.min(120, Math.max(1, Math.round(fps)));
+    setTargetFps(clamped);
+    gameEngineRef.current?.setTargetFps(clamped);
+  };
+
   return (
     <div className="relative w-screen h-screen overflow-hidden bg-slate-950 font-sans text-slate-100 select-none">
       {/* 3D WebGL Canvas Container */}
@@ -259,12 +270,14 @@ export default function App() {
           selectedCC={selectedCC}
           selectedGameMode={selectedGameMode}
           rtxEnabled={rtxEnabled}
+          targetFps={targetFps}
           onSelectLevel={setSelectedLevel}
           onSelectTruck={setSelectedTruck}
           onSelectDriver={setSelectedDriver}
           onSelectCC={setSelectedCC}
           onSelectGameMode={setSelectedGameMode}
           onToggleRTX={handleToggleRTX}
+          onChangeTargetFps={handleChangeTargetFps}
           onStartGame={handleStartGame}
           onOpenUSBModal={() => setShowUSBModal(true)}
           onOpenPluginModal={() => setShowPluginModal(true)}
@@ -287,12 +300,15 @@ export default function App() {
             raceProgress={raceProgress}
             engineCC={selectedCC}
             rtxEnabled={rtxEnabled}
+            targetFps={targetFps}
+            currentFps={currentFps}
             speedKmh={speedKmh}
             currentDistMeters={currentDist}
             totalDistMeters={totalDist}
             onPauseToggle={() => setGameState('PAUSED')}
             onWeatherChange={handleWeatherChange}
             onToggleRTX={handleToggleRTX}
+            onChangeTargetFps={handleChangeTargetFps}
           />
 
           <TouchControls
