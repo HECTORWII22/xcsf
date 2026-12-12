@@ -1,0 +1,9 @@
+Driver.szs: modelos convertidos a JSON y texturas PNG.
+
+Contenido:
+- modelos_json/: modelo JSON y archivo .bin auxiliar de buffers. Mantener ambos juntos.
+- texturas_png/: texturas PNG agrupadas con prefijo del BRRES original.
+- brres_pendientes/: 9 originales que no pudieron convertirse a JSON.
+- inventario.json: lista de conversiones y pendientes.
+
+Nota: RiiStudio no pudo leer la animación CHR0 de 9 BRRES (frame inicial inválido), así que esos originales se conservan aquí sin conversión.

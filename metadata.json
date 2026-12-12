@@ -1,0 +1,6 @@
+{
+  "name": "Cargo Master 3D - Mobile Truck & USB Link",
+  "description": "Juego de cargas 3D para móviles con físicas de transporte offroad, multijugador offline por cable USB-C, plugins de personajes y sistema de actualización .actualizm.png",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
